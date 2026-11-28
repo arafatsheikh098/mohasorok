@@ -18,7 +18,7 @@ import { resolveImpulse, obbOverlap } from './collide.js';
 import { loadCustomSkins, openSkinEditor, deleteSkin } from './skins.js';
 import { setMaxAnisotropy, makeCanvas, toBn } from './textures.js';
 import { SkySystem, TIMES, TIME_ORDER } from './world/sky.js';
-import { REST_MINUTES } from './config.js';
+import { REST_MINUTES, LOW_MEM } from './config.js';
 const presetMinutes = (k) => { const [h, m] = TIMES[k].clock.split(':').map(Number); return h * 60 + m; };
 import { initRoad, roadChunk, streetGlowMat } from './world/road.js';
 import { initScenery } from './world/scenery.js';
@@ -82,9 +82,11 @@ const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.15, 9
 const SAVED = (() => { try { return JSON.parse(localStorage.getItem(SAVE('settings')) || '{}'); } catch { return {}; } })();
 // v2: phones used to be saved as 'low' automatically; forget that unless the player picked it
 if (SAVED.v !== 2 && !SAVED.qualityManual) delete SAVED.quality;
+// a computer with little memory starts on Low (smaller shadow map, fewer trees) unless the player picked a level
+if (LOW_MEM && !SAVED.qualityManual) delete SAVED.quality;
 const settings = {
   op: OPERATORS[0], type: 'ak1j', time: 'morning', dir: 'ctg',
-  traffic: IS_PHONE ? 26 : 38, quality: IS_TOUCH ? 'medium' : 'high', qualityManual: false,
+  traffic: IS_PHONE ? 26 : 38, quality: LOW_MEM ? 'low' : IS_TOUCH ? 'medium' : 'high', qualityManual: false,
   ...SAVED, opId: SAVED.opId,
 };
 settings.op = OPERATORS.find((o) => o.id === settings.opId) || OPERATORS[0];
@@ -992,8 +994,7 @@ const AI_MASS = { bus: 15000, truck: 14000, car: 1300, micro: 2000, cng: 450 };
 // Every racer builds the same pool of vehicles (same operators, vehicle by vehicle), and a smaller pool is the start
 // of a bigger one, so each device takes what it can carry: a racer with fewer vehicles shows the first ones of the
 // shared traffic, and the vehicles a smaller pool lacks are just not on the road for the others.
-const LOW_MEM = IS_PHONE || (navigator.deviceMemory && navigator.deviceMemory <= 4);
-const RACE_TRAFFIC = LOW_MEM ? 24 : IS_TOUCH ? 32 : 44;
+const RACE_TRAFFIC = IS_PHONE || LOW_MEM ? 24 : IS_TOUCH ? 32 : 44;
 const RACE_TRAFFIC_MIN = 14;      // the automatic easing (autoPerf) trims a slow race down to this
 // drop the last vehicles of the pool (and free their meshes and textures)
 function trimTraffic(n) {

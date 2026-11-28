@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { buildBus, setBusLights } from './busModel.js';
 import { OPERATORS } from './operators.js';
+import { AI_TEX } from './config.js';
 
 const PRIVATE_HOST = /^(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
 // the server: set VITE_RACE_SERVER (e.g. in .env.production) to the deployed worker; the dev build uses the
@@ -321,9 +322,9 @@ class Ghost {
     this.tr = null; this.trErr = new Map();      // its traffic (when it runs the traffic near us)
     const op = OPERATORS.find((o) => o.id === p.op && !o.custom) || OPERATORS.find((o) => o.en === p.opName && !o.custom) || OPERATORS[0];
     try {
-      this.bus = buildBus(p.type || 'ak1j', op, { texScale: 0.5, seed: 300 + Math.floor(Math.random() * 99) });
+      this.bus = buildBus(p.type || 'ak1j', op, { texScale: AI_TEX, seed: 300 + Math.floor(Math.random() * 99) });
     } catch {
-      this.bus = buildBus('ak1j', OPERATORS[0], { texScale: 0.5, seed: 301 });
+      this.bus = buildBus('ak1j', OPERATORS[0], { texScale: AI_TEX, seed: 301 });
     }
     this.bus.root.visible = false;
     scene.add(this.bus.root);

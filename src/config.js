@@ -1,6 +1,12 @@
 // Mohasorok N1 prototype — world configuration.
 // Coordinates are approximate real lat/lon along the Dhaka–Chattogram highway (N1).
 
+// A computer or phone with little memory (Chrome reports 0.25–8 GB; other browsers say nothing): lighter textures,
+// Low graphics by default, fewer race vehicles. (Every bus livery is a set of canvases: they are most of the memory.)
+export const LOW_MEM = typeof navigator !== 'undefined' && !!navigator.deviceMemory && navigator.deviceMemory <= 4;
+// texture scale of the buses that are not yours (traffic, other racers, parked at terminals and rest stops)
+export const AI_TEX = LOW_MEM ? 0.25 : 0.4;
+
 export const MAP_SCALE = 1 / 12;        // ETS2-style compressed distances
 export const REAL_ROUTE_KM = 245;       // shown to the player (Sayedabad → A.K. Khan)
 export const SPEED_LIMIT = 80;          // km/h, highway limit for buses

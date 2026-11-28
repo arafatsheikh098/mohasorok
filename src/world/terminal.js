@@ -4,7 +4,7 @@
 // Trips start parked in a bay here and end by stopping inside the destination terminal.
 // Every solid part is pushed to `obstacles` as an (s, d) rectangle, like the other facilities.
 import * as THREE from 'three';
-import { ROAD } from '../config.js';
+import { ROAD, AI_TEX } from '../config.js';
 import { makeCanvas, canvasTexture, concreteTexture, grassTexture, BN_FONT, EN_FONT } from '../textures.js';
 import { ribbon, streetGlowMat } from './road.js';
 import { buildBus, setBusRouteBoard } from '../busModel.js';
@@ -207,7 +207,7 @@ export function* terminalChunk(route, ctx) {
     for (const [k, kind] of kinds.slice(0, ctx.lite ? (big ? 5 : 3) : kinds.length).entries()) {
       const svc = svcs.length ? svcs[(ti * 3 + k * 7) % svcs.length] : null;
       const op = (svc && ops.find((o) => o.id === svc.op)) || ops[(ti * 5 + k * 3 + 1) % ops.length];
-      const b = buildBus(kind, op, { texScale: 0.5, seed: 500 + ti * 11 + k });
+      const b = buildBus(kind, op, { texScale: AI_TEX, seed: 500 + ti * 11 + k });
       if (svc) setBusRouteBoard(b, { bn: svc.bn, en: svc.en });
       const s = S(18 + k * 16), d = sd * (H + 24);
       put(b.root, s, d, 0, dir > 0 ? 0 : Math.PI);

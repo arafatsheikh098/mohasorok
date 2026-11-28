@@ -2,7 +2,7 @@
 // Everything solid is also returned as (s, d) rectangles so the bus can collide with it.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ROAD, TOLL_FEE, DIESEL_PRICE, PLAZA } from '../config.js';
+import { ROAD, TOLL_FEE, DIESEL_PRICE, PLAZA, AI_TEX } from '../config.js';
 import { makeCanvas, canvasTexture, concreteTexture, grassTexture, curbTexture, BN_FONT, EN_FONT, toBn } from '../textures.js';
 import { ribbon } from './road.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -625,7 +625,7 @@ function buildRestStop(route, scene, chunks, obstacles, mats, r, ri) {
   const ops = OPERATORS.filter((o) => !o.custom);
   for (const [k, z] of [[0, -45], [1, 15]]) {
     const op = ops[(ri * 3 + k * 5) % ops.length];
-    const b = buildBus(k ? 'local' : 'ak1j', op, { texScale: 0.5, seed: 300 + ri * 7 + k });
+    const b = buildBus(k ? 'local' : 'ak1j', op, { texScale: AI_TEX, seed: 300 + ri * 7 + k });
     const pd = sd * (ROAD.half + 18.2);
     b.root.position.set(X(pd), 0, z);
     b.root.rotation.y = 0;

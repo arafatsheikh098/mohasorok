@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROAD, PLAZA } from './config.js';
+import { ROAD, PLAZA, AI_TEX } from './config.js';
 import { buildBus, BUS_TYPES, setBusLights, setBusRouteBoard } from './busModel.js';
 import { buildTruck, buildCar, buildMicrobus, buildCNG, setVehicleLights } from './trafficModels.js';
 import { OPERATORS } from './operators.js';
@@ -81,7 +81,7 @@ export class Traffic {
       if (K.kind === 'bus') {
         const t = types[Math.floor(r() * types.length)];
         const op = ops[Math.floor(r() * ops.length)];
-        const b = buildBus(t, op, { texScale: 0.5, seed: 50 + i });
+        const b = buildBus(t, op, { texScale: AI_TEX, seed: 50 + i });
         b.root.position.z = -b.spec.center;
         wrap.add(b.root);
         model = b; len = b.spec.L; wid = b.spec.W; wheels = b.wheels.all; wheelR = b.spec.wheelR; isBus = true;

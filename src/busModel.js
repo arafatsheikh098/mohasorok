@@ -293,9 +293,10 @@ export function buildBus(type, opIn, { interior = false, texScale = 1, seed = 1 
 
   // operator name sticker across the top of the windshield (white letters on a dark tint band)
   const hW = s.cockpit === 'ak' ? s.W : s.W - 2 * bev * 0.8, hH = s.cockpit === 'ak' ? 0.5 : 0.43;
-  const hPx = s.cockpit === 'ak' ? Math.round(1024 * hH / hW) : 170;      // true aspect so letters aren't stretched
-  const [hc, hx] = makeCanvas(1024, hPx);
-  paintHeader(hx, 1024, hPx, op, false, s.cockpit === 'ak');
+  const hWpx = Math.min(1024, Math.round(2048 * texScale));               // (smaller on buses that are not yours)
+  const hPx = s.cockpit === 'ak' ? Math.round(hWpx * hH / hW) : Math.round(170 * hWpx / 1024);      // true aspect so letters aren't stretched
+  const [hc, hx] = makeCanvas(hWpx, hPx);
+  paintHeader(hx, hWpx, hPx, op, false, s.cockpit === 'ak');
   const hTex = canvasTexture(hc, { repeat: false });
   const hTop = new THREE.Vector3(0, s.glassTop - 0.01, wsZ(s, s.glassTop - 0.01));
   const hBot = new THREE.Vector3(0, s.glassTop - hH, wsZ(s, s.glassTop - hH));
@@ -309,8 +310,8 @@ export function buildBus(type, opIn, { interior = false, texScale = 1, seed = 1 
   exterior.add(header);
   // the same sticker seen from inside the cab (dark tint, teal letters, mirrored automatically)
   if (interior) {
-    const [ic, ix] = makeCanvas(1024, hPx);
-    paintHeader(ix, 1024, hPx, op, true, s.cockpit === 'ak');
+    const [ic, ix] = makeCanvas(hWpx, hPx);
+    paintHeader(ix, hWpx, hPx, op, true, s.cockpit === 'ak');
     const hIn = header.clone();
     if (s.cockpit === 'ak') hIn.geometry = akGlassStrip(s, s.glassTop - hH, s.glassTop - 0.01, -0.004);
     hIn.material = new THREE.MeshBasicMaterial({ map: canvasTexture(ic, { repeat: false }), transparent: true, side: THREE.BackSide, depthWrite: false });
