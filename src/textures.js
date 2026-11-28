@@ -46,6 +46,91 @@ function speckle(ctx, w, h, n, colors, r, sizeMin = 1, sizeMax = 3) {
 // ---------- Road ----------
 // u: 0 at median curb -> 1 at asphalt edge (ROAD.half - ROAD.median metres). v: one tile = 18 m.
 export const ASPHALT_TILE = 18;
+// --- shared pieces of the asphalt textures. Everything wraps top <-> bottom (v), so a tile repeats seamlessly.
+// draw f(y) at y, and again one tile up / down when the feature crosses the tile's edge
+function wrapY(H, y, h, f) { f(y); if (y + h > H) f(y - H); if (y < 0) f(y + H); }
+// worn grey-black bitumen with exposed stone chips, big soft light/dark blotches (old and new surfacing)
+function asphaltBase(ctx, W, H, r, base = '#58585a') {
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 70; i++) {
+    const x = r() * W, y = r() * H, rad = 30 + r() * 140, light = r() < 0.5;
+    wrapY(H, y - rad, 2 * rad, (yy) => {
+      const g = ctx.createRadialGradient(x, yy + rad, 0, x, yy + rad, rad);
+      g.addColorStop(0, light ? 'rgba(120,118,112,0.10)' : 'rgba(30,30,34,0.12)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - rad, yy, 2 * rad, 2 * rad);
+    });
+  }
+  speckle(ctx, W, H, 30000, ['#4a4b4e', '#5f6063', '#6a6a6c', '#434446', '#5c5a57', '#525355'], r, 1, 2.5);
+  speckle(ctx, W, H, 4000, ['#85837e', '#7a7874', '#908d86'], r, 1, 1.6);        // stone chips
+}
+// repair patches: crisp-edged rectangles of newer (darker) or older (greyer) asphalt
+function asphaltPatches(ctx, W, H, r, n, x0, x1) {
+  for (let i = 0; i < n; i++) {
+    const w = 18 + r() * 70, h = 26 + r() * 140, x = x0 + r() * Math.max(1, x1 - x0 - w), y = r() * H, dark = r() < 0.6;
+    wrapY(H, y, h, (yy) => {
+      ctx.fillStyle = dark ? 'rgba(38,38,41,0.22)' : 'rgba(118,114,108,0.2)';
+      ctx.fillRect(x, yy, w, h);
+      ctx.strokeStyle = dark ? 'rgba(24,24,26,0.35)' : 'rgba(70,70,70,0.3)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x, yy, w, h);
+    });
+  }
+}
+// thin dark cracks: mostly along the road (by the shoulder and the lane joint), with short side branches
+function asphaltCracks(ctx, H, r, x, spread, n) {
+  ctx.strokeStyle = 'rgba(22,22,24,0.55)';
+  for (let i = 0; i < n; i++) {
+    let cx = x + (r() - 0.5) * spread, cy = r() * H;
+    const len = 40 + r() * 220;
+    ctx.lineWidth = 0.8 + r() * 1.1;
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    for (let k = 0; k < len; k += 6) {
+      cx += (r() - 0.5) * 4; cy += 6;
+      ctx.lineTo(cx, cy % H);
+      if (cy >= H) { ctx.stroke(); cy -= H; ctx.beginPath(); ctx.moveTo(cx, cy); }
+      if (r() < 0.05) { const bx = cx + (r() - 0.5) * 30; ctx.lineTo(bx, cy + r() * 12); ctx.moveTo(cx, cy); }
+    }
+    ctx.stroke();
+  }
+}
+// darker wheel paths either side of a lane centre, and an oil-stained strip down the middle
+function laneWear(ctx, W, H, U, lc) {
+  for (const o of [-0.9, 0.9]) {
+    const g = ctx.createLinearGradient(U(lc + o - 0.5), 0, U(lc + o + 0.5), 0);
+    g.addColorStop(0, 'rgba(28,28,30,0)'); g.addColorStop(0.5, 'rgba(28,28,30,0.3)'); g.addColorStop(1, 'rgba(28,28,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(U(lc + o - 0.5), 0, U(lc + o + 0.5) - U(lc + o - 0.5), H);
+  }
+  const g = ctx.createLinearGradient(U(lc - 0.35), 0, U(lc + 0.35), 0);
+  g.addColorStop(0, 'rgba(18,18,20,0)'); g.addColorStop(0.5, 'rgba(18,18,20,0.22)'); g.addColorStop(1, 'rgba(18,18,20,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(U(lc - 0.35), 0, U(lc + 0.35) - U(lc - 0.35), H);
+}
+// road paint, worn by the traffic: bitumen-coloured specks over it, thinner where the wheels run
+function paintLine(ctx, r, x, w, H, color, dashes) {
+  const runs = dashes ? dashes : [[0, H]];
+  for (const [y, h] of runs) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    const n = Math.round(w * h * 0.025);
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = r() < 0.5 ? 'rgba(70,70,72,0.55)' : 'rgba(95,95,95,0.4)';
+      const sz = 1 + r() * 2.2;
+      ctx.fillRect(x + r() * w - sz / 2, y + r() * h, sz, sz);
+    }
+  }
+}
+// cat's eyes: small raised reflectors next to a line, every `every` px
+function roadStuds(ctx, x, H, every, color, off = 0) {
+  for (let y = off; y < H; y += every) {
+    ctx.fillStyle = '#2b2b2b'; ctx.fillRect(x - 4, y - 5, 8, 10);
+    ctx.fillStyle = color; ctx.fillRect(x - 3, y - 4, 6, 8);
+  }
+}
+
 // one carriageway of a divided road (u 0 = the median edge, 1 = the outer edge); P = a lane profile (config PROFILE)
 export function asphaltTexture(P = ROAD) {
   const W = 512, H = 1024;
@@ -54,42 +139,27 @@ export function asphaltTexture(P = ROAD) {
   const span = P.half - P.median;
   const U = (d) => ((d - P.median) / span) * W;
   const V = (m) => (m / ASPHALT_TILE) * H;
-  ctx.fillStyle = '#56575a';
-  ctx.fillRect(0, 0, W, H);
-  // worn shoulder
-  ctx.fillStyle = '#66625c';
+  asphaltBase(ctx, W, H, r);
+  // the shoulder beyond the edge line: older, greyer, dusty, with a crumbling outer edge
+  ctx.fillStyle = 'rgba(128,120,108,0.32)';
   ctx.fillRect(U(P.edge), 0, W, H);
-  speckle(ctx, W, H, 26000, ['#4b4c4f', '#616265', '#6b6b6d', '#444547', '#5c5a57'], r, 1, 3);
-  // patches & cracks
-  for (let i = 0; i < 18; i++) {
-    ctx.fillStyle = r() < 0.5 ? 'rgba(40,40,42,0.25)' : 'rgba(110,108,104,0.18)';
-    ctx.fillRect(r() * W, r() * H, 20 + r() * 120, 20 + r() * 160);
-  }
-  // tyre tracks (darker, oily)
-  for (let k = 0; k < (P.lanes || 2); k++) {
-    const lc = P.median + P.lane * (k + 0.5);
-    for (const o of [-0.9, 0.9]) {
-      const g = ctx.createLinearGradient(U(lc + o - 0.45), 0, U(lc + o + 0.45), 0);
-      g.addColorStop(0, 'rgba(30,30,32,0)');
-      g.addColorStop(0.5, 'rgba(30,30,32,0.28)');
-      g.addColorStop(1, 'rgba(30,30,32,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(U(lc + o - 0.45), 0, U(lc + o + 0.45) - U(lc + o - 0.45), H);
-    }
-  }
+  speckle(ctx, W - U(P.edge + 0.3), H, 2500, ['rgba(140,128,110,0.6)', 'rgba(60,58,55,0.5)'], r, 1, 3);
+  for (let y = 0; y < H; y += 3) { ctx.fillStyle = `rgba(${100 + r() * 40 | 0},${92 + r() * 30 | 0},${80 + r() * 20 | 0},0.7)`; ctx.fillRect(W - 2 - r() * 7, y, 10, 3 + r() * 4); }
+  asphaltPatches(ctx, W, H, r, 9, U(P.median + 0.4), U(P.edge));
+  for (let k = 0; k < (P.lanes || 2); k++) laneWear(ctx, W, H, U, P.median + P.lane * (k + 0.5));
+  asphaltCracks(ctx, H, r, U(P.edge + 0.6), U(P.half) - U(P.edge + 0.4), 10);
+  for (let k = 1; k < (P.lanes || 2); k++) asphaltCracks(ctx, H, r, U(P.median + P.lane * k) + 10, 6, 2);
   const line = (d, wM, color, dash) => {
-    ctx.fillStyle = color;
     const x = U(d - wM / 2), w = U(d + wM / 2) - x;
-    if (!dash) ctx.fillRect(x, 0, w, H);
-    else for (let m = 0; m < ASPHALT_TILE; m += 9) ctx.fillRect(x, V(m), w, V(3));
+    paintLine(ctx, r, x, w, H, color, dash ? [[V(0), V(3)], [V(9), V(3)]] : null);
   };
-  line(P.median + 0.25, 0.15, '#d9b43a', false);              // yellow inner edge
+  line(P.median + 0.25, 0.15, '#dcb43a', false);                // yellow inner edge
   for (let k = 1; k < (P.lanes || 2); k++) line(P.median + P.lane * k, 0.15, '#e9e9e4', true);   // lane dividers (dashed)
-  line(P.edge, 0.2, '#ecece6', false);                        // outer edge
-  // grime over the paint
+  line(P.edge, 0.2, '#ecece6', false);                          // outer edge
+  roadStuds(ctx, U(P.median + 0.45), H, V(9), '#f2c230', V(4.5));
+  roadStuds(ctx, U(P.edge - 0.2), H, V(9), '#f4f4f0', V(4.5));
   speckle(ctx, W, H, 5000, ['rgba(60,60,60,0.5)', 'rgba(90,90,90,0.4)'], r, 1, 2);
-  const t = canvasTexture(c);
-  return t;
+  return canvasTexture(c);
 }
 
 export function grassTexture(seed = 3, base = '#5f7a34') {
@@ -412,38 +482,53 @@ export function asphaltTexture2(lines = true, tracks = true, patches = true) {
   const r = rng(8);
   const U = (d) => ((d + P.half) / (2 * P.half)) * W;
   const V = (m) => (m / ASPHALT_TILE) * H;
-  ctx.fillStyle = '#58585a';
-  ctx.fillRect(0, 0, W, H);
-  if (lines) {          // worn shoulders (a plain surface, e.g. a junction pad, has none)
-    ctx.fillStyle = '#69655e';
+  asphaltBase(ctx, W, H, r, '#5a5a5b');
+  if (lines) {          // worn, dusty shoulders with crumbling edges (a plain surface, e.g. a junction pad, has none)
+    ctx.fillStyle = 'rgba(130,122,108,0.32)';
     ctx.fillRect(0, 0, U(-P.edge), H);
     ctx.fillRect(U(P.edge), 0, W, H);
-  }
-  speckle(ctx, W, H, 26000, ['#4b4c4f', '#616265', '#6b6b6d', '#444547', '#5c5a57'], r, 1, 3);
-  for (let i = 0; i < (patches ? 22 : 0); i++) {
-    ctx.fillStyle = r() < 0.5 ? 'rgba(40,40,42,0.25)' : 'rgba(110,108,104,0.2)';
-    ctx.fillRect(r() * W, r() * H, 20 + r() * 120, 20 + r() * 160);
-  }
-  for (const lc of tracks ? [-P.lane / 2, P.lane / 2] : []) {
-    for (const o of [-0.9, 0.9]) {
-      const g = ctx.createLinearGradient(U(lc + o - 0.45), 0, U(lc + o + 0.45), 0);
-      g.addColorStop(0, 'rgba(30,30,32,0)'); g.addColorStop(0.5, 'rgba(30,30,32,0.3)'); g.addColorStop(1, 'rgba(30,30,32,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(U(lc + o - 0.45), 0, U(lc + o + 0.45) - U(lc + o - 0.45), H);
+    for (let y = 0; y < H; y += 3) {
+      ctx.fillStyle = `rgba(${100 + r() * 40 | 0},${92 + r() * 30 | 0},${80 + r() * 20 | 0},0.7)`;
+      ctx.fillRect(-3 + r() * 6, y, 6, 3 + r() * 4);
+      ctx.fillRect(W - 3 - r() * 6, y, 6, 3 + r() * 4);
     }
   }
+  if (patches) asphaltPatches(ctx, W, H, r, 10, U(-P.edge), U(P.edge));
+  for (const lc of tracks ? [-P.lane / 2, P.lane / 2] : []) laneWear(ctx, W, H, U, lc);
+  if (patches) for (const sx of [-1, 1]) asphaltCracks(ctx, H, r, U(sx * (P.edge + 0.4)), 18, 5);
   const line = (d, wM, color, dash) => {
-    ctx.fillStyle = color;
     const x = U(d - wM / 2), w = U(d + wM / 2) - x;
-    if (!dash) ctx.fillRect(x, 0, w, H);
-    else for (let m = 0; m < ASPHALT_TILE; m += 9) ctx.fillRect(x, V(m), w, V(4));
+    paintLine(ctx, r, x, w, H, color, dash ? [[V(0), V(4)], [V(9), V(4)]] : null);
   };
   if (lines) {
     line(0, 0.15, '#ecece6', true);            // centre line (dashed)
     line(-P.edge, 0.18, '#ecece6', false);      // edge lines
     line(P.edge, 0.18, '#ecece6', false);
+    roadStuds(ctx, U(0), H, V(9), '#f4f4f0', V(6.5));
   }
   speckle(ctx, W, H, 5000, ['rgba(60,60,60,0.5)', 'rgba(90,90,90,0.4)'], r, 1, 2);
+  return canvasTexture(c);
+}
+
+// the verge between the asphalt and the grass slope (u 0 = the asphalt edge, 1 = the grass): packed earth and
+// broken brick, dust blown off the road, tufts of grass growing in from the outer side. One tile = 6 m.
+export function vergeTexture() {
+  const W = 128, H = 512;
+  const [c, ctx] = makeCanvas(W, H);
+  const r = rng(21);
+  ctx.fillStyle = '#7a7062';
+  ctx.fillRect(0, 0, W, H);
+  speckle(ctx, W, H, 9000, ['#70675a', '#847a6b', '#665e52', '#8c8373', '#756c5f'], r, 1, 3);
+  speckle(ctx, W, H, 220, ['rgba(150,82,60,0.55)', 'rgba(130,74,56,0.5)'], r, 1.5, 3.5);     // brick bits
+  // grass growing in from the outer edge: a ragged fringe that blends into the slope
+  for (let i = 0; i < 900; i++) {
+    const y = r() * H, x = W - Math.pow(r(), 2.2) * W * 0.55;
+    ctx.fillStyle = ['rgba(95,122,52,0.85)', 'rgba(111,138,60,0.8)', 'rgba(80,106,43,0.85)'][(r() * 3) | 0];
+    ctx.fillRect(x, y, 2 + r() * 4, 2 + r() * 5);
+  }
+  const g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, 'rgba(120,118,112,0.35)'); g.addColorStop(0.3, 'rgba(120,118,112,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   return canvasTexture(c);
 }
 

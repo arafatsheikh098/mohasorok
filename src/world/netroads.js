@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { ROAD, profileOf } from '../config.js';
 import { Route } from '../route.js';
-import { ribbon, roadMats, buildBridge, splitAround, medianRibbons } from './road.js';
+import { ribbon, roadMats, buildBridge, splitAround, medianRibbons, embankRibbons, asphaltMat } from './road.js';
 import { disposeTree, sharedMats, mergeStatic } from './stream.js';
 import { ASPHALT_TILE, asphaltTexture2 } from '../textures.js';
 import { buildInterchange } from './interchange.js';
@@ -22,7 +22,7 @@ const FAR = 3600;           // take them down beyond this
 
 const R = (dy) => (s, h) => h + dy;
 const G = (y) => () => y;
-const padMat = sharedMats(() => ({ pad: new THREE.MeshStandardMaterial({ map: asphaltTexture2(false, false, false), roughness: 0.93 }) }));
+const padMat = sharedMats(() => ({ pad: asphaltMat(asphaltTexture2(false, false, false)) }));
 
 export class NetRoads {
   constructor(net, scene) {
@@ -214,8 +214,7 @@ export class NetRoads {
       const bridges = st.bridges.filter((x) => x.s1 > a && x.s0 < e);
       const own = bridges.filter((x) => x.sc >= a && x.sc < e && x.s0 - ROAD.rampLen >= p.ga - 1 && x.s1 + ROAD.rampLen <= p.gb + 1);
       for (const [p0, p1] of splitAround(bridges, a, e)) {
-        addM(ribbon(st, p0, p1, 4, [{ d: -H - ROAD.embank, y: G(0), u: 0 }, { d: -H, y: R(0), u: 2 }], 3), M.grass);
-        addM(ribbon(st, p0, p1, 4, [{ d: H, y: R(0), u: 0 }, { d: H + ROAD.embank, y: G(0), u: 2 }], 3), M.grass);
+        embankRibbons(st, p0, p1, H, addM);
       }
       const ctx = { scene: g, chunks: { register() {} } };
       for (const x of own) {

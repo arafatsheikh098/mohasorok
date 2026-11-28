@@ -3,7 +3,7 @@ import { ROAD, CHUNK, PLAZA, PROFILE } from '../config.js';
 import { share, sharedMats } from './stream.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  asphaltTexture, asphaltTexture2, grassTexture, curbTexture, concreteTexture, waterNormalTexture, ASPHALT_TILE,
+  asphaltTexture, asphaltTexture2, vergeTexture, grassTexture, curbTexture, concreteTexture, waterNormalTexture, ASPHALT_TILE,
   makeCanvas, canvasTexture, BN_FONT, EN_FONT,
 } from '../textures.js';
 
@@ -48,10 +48,13 @@ export function ribbon(route, s0, s1, step, cols, vScale) {
 const R = (dy) => (s, h) => h + dy;
 const G = (y) => () => y;
 
+// asphalt: the colour texture doubles as a bump map, so stone chips, cracks and the raised paint catch the sun
+export const asphaltMat = (map) => new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.6, roughness: 0.92, metalness: 0 });
 export const roadMats = sharedMats(() => ({
-  asphalt: new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.93, metalness: 0 }),
-  asphalt2: new THREE.MeshStandardMaterial({ map: asphaltTexture2(), roughness: 0.93, metalness: 0 }),
-  asphalt6: new THREE.MeshStandardMaterial({ map: asphaltTexture(PROFILE[6]), roughness: 0.93, metalness: 0 }),
+  asphalt: asphaltMat(asphaltTexture()),
+  asphalt2: asphaltMat(asphaltTexture2()),
+  asphalt6: asphaltMat(asphaltTexture(PROFILE[6])),
+  verge: new THREE.MeshStandardMaterial({ map: vergeTexture(), bumpMap: null, roughness: 1 }),
   barrier: new THREE.MeshStandardMaterial({ map: concreteTexture(11, '#c9c6bd'), roughness: 0.8 }),
   truss: new THREE.MeshStandardMaterial({ color: 0x7d8c8f, roughness: 0.5, metalness: 0.6 }),
   grass: new THREE.MeshStandardMaterial({ map: grassTexture(3), roughness: 1 }),
@@ -112,10 +115,6 @@ export function riverFor(route, b) {
 // one block of road: carriageways, median, toll apron, embankments, and any bridge (+ its river) in the block
 export function* roadChunk(route, ctx) {
   const mats = roadMats();
-  const embank = [
-    [{ d: (s) => -route.halfAt(s) - ROAD.embank, y: G(0), u: 0 }, { d: (s) => -route.halfAt(s), y: R(0), u: 2 }],
-    [{ d: (s) => route.halfAt(s), y: R(0), u: 0 }, { d: (s) => route.halfAt(s) + ROAD.embank, y: G(0), u: 2 }],
-  ];
   // toll plaza aprons: concrete, as wide as the plaza needs (route.halfAt)
   // (and no road under a junction pad: the pad is the road there, and two surfaces would flicker)
   const plaza = [...route.tolls.map((t) => ({ s0: t.s - PLAZA.reach, s1: t.s + PLAZA.reach })), ...route.ferries.map((f) => ({ s0: f.s0, s1: f.s1, ferry: true })),
@@ -171,7 +170,7 @@ export function* roadChunk(route, ctx) {
     // (none inside a junction pad either: the pad's own skirt runs down to the fields there, so the side roads'
     // slopes and ours never cut through each other's asphalt)
     const noBank = [...route.bridges, ...route.ferries, ...(route.junctions || []).map((j) => ({ s0: j.s - j.R - 2, s1: j.s + j.R + 2 }))];
-    for (const [a, b] of splitAround(noBank, s0, s1)) for (const e of embank) add(ribbon(route, a, b, 4, e, 3), mats.grass);
+    for (const [a, b] of splitAround(noBank, s0, s1)) embankRibbons(route, a, b, (s) => route.halfAt(s), add);
     // expressway: a 2-lane service road down at field level on each side, for the local traffic and the towns
     if (P.express) {
       const noSvc = [...noBank, ...(route.junctions || []).map((j) => ({ s0: j.s - j.R - 60, s1: j.s + j.R + 60 })), ...route.tolls.map((t) => ({ s0: t.s - PLAZA.reach - 40, s1: t.s + PLAZA.reach + 40 }))];
@@ -199,6 +198,23 @@ export function* roadChunk(route, ctx) {
     if (!ctx.in(b.sc)) continue;
     buildBridge(route, ctx, mats, b);
     yield;
+  }
+}
+
+// both sides of a road over [a, b]: a strip of packed earth and brick (the verge) at the asphalt edge, then the
+// grass slope down to the fields. half: the asphalt half-width (a number, or a function of s)
+export const VERGE = 1.1;
+export function embankRibbons(route, a, b, half, add) {
+  const M = roadMats();
+  const H = typeof half === 'function' ? half : () => half;
+  const out = (k) => (s) => H(s) + k;
+  for (const sx of [-1, 1]) {
+    const d = (k) => sx < 0 ? (s) => -out(k)(s) : out(k);
+    const verge = [{ d: d(0), y: R(-0.01), u: 0 }, { d: d(VERGE), y: R(-0.09), u: 1 }];
+    const slope = [{ d: d(VERGE), y: R(-0.09), u: 0 }, { d: d(ROAD.embank), y: G(0), u: 2 }];
+    if (sx < 0) { verge.reverse(); slope.reverse(); }
+    add(ribbon(route, a, b, 4, verge, 6), M.verge);
+    add(ribbon(route, a, b, 4, slope, 3), M.grass);
   }
 }
 

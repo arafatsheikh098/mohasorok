@@ -8,15 +8,13 @@ import { makeCanvas, canvasTexture, concreteTexture, BN_FONT, EN_FONT } from './
 import { ribbon } from './world/road.js';
 import { voice } from './voice.js';
 import { sharedMats } from './world/stream.js';
+import { People } from './people.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_FIG = 260;
 const WALK = 1.45;              // m/s
 const ZONE = 22;                // half-length of a counter's lay-by (m of road)
 const ANNOUNCE = 450;           // m before a requested stop the passengers ring the bell
-const SHIRTS = [0xf2f2ee, 0x3d6fb6, 0xc23b3b, 0x2f7d4a, 0xe0b43a, 0x7a4a9e, 0x23303c, 0xd98c4a, 0x9fc4de];
-const LOWER = [0x2b5aa0, 0x3c8a5a, 0x5b3a2e, 0x1f2633, 0x8a2f5c, 0xc94f7c, 0xe0a030, 0x4d4d55];   // lungi, pants, sari
-const SKIN = [0x8d5a3b, 0x6e4329, 0xa36a45, 0x5c3a23];
 // passenger mood (0–100): what the people aboard think of the ride
 const MOOD = {
   start: 80,
@@ -245,32 +243,14 @@ export class Passengers {
   }
 
   _buildFigures(scene) {
-    const lowerG = new THREE.CylinderGeometry(0.17, 0.23, 0.86, 7).translate(0, 0.43, 0);
-    const torsoG = new THREE.CylinderGeometry(0.2, 0.17, 0.62, 7).translate(0, 1.17, 0);
-    const headG = new THREE.SphereGeometry(0.12, 8, 6).translate(0, 1.62, 0);
-    const mk = (g) => {
-      const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.85 }), MAX_FIG);
-      m.frustumCulled = false; m.castShadow = true;
-      scene.add(m);
-      return m;
-    };
-    this.meshes = [mk(lowerG), mk(torsoG), mk(headG)];
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0), col = new THREE.Color();
-    for (let i = 0; i < MAX_FIG; i++) {
-      for (const m of this.meshes) m.setMatrixAt(i, zero);
-      this.meshes[0].setColorAt(i, col.setHex(LOWER[i % LOWER.length]));
-      this.meshes[1].setColorAt(i, col.setHex(SHIRTS[(i * 7) % SHIRTS.length]));
-      this.meshes[2].setColorAt(i, col.setHex(SKIN[(i * 3) % SKIN.length]));
-      this.free.push(MAX_FIG - 1 - i);
-    }
-    for (const m of this.meshes) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
-    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._one = new THREE.Vector3(1, 1, 1);
-    this.dirty = false;
+    this.people = new People(scene, MAX_FIG);
+    for (let i = 0; i < MAX_FIG; i++) this.free.push(MAX_FIG - 1 - i);
   }
 
   _fig(x, y, z, yaw) {
     if (!this.free.length) return null;
-    const f = { i: this.free.pop(), x, y, z, yaw, tx: x, tz: z, ty: y, onArrive: null, delay: 0 };
+    const f = { i: this.free.pop(), x, y, z, yaw, tx: x, tz: z, ty: y, onArrive: null, delay: 0, moving: false };
+    this.people.dress(f.i, Math.floor(this.r() * 2 ** 31));        // a different person each time a slot is reused
     this.figs.push(f);
     this._place(f);
     return f;
@@ -279,17 +259,10 @@ export class Passengers {
     if (!f) return;
     const k = this.figs.indexOf(f);
     if (k >= 0) this.figs.splice(k, 1);
-    this._m.makeScale(0, 0, 0);
-    for (const m of this.meshes) m.setMatrixAt(f.i, this._m);
+    this.people.hide(f.i);
     this.free.push(f.i);
-    this.dirty = true;
   }
-  _place(f) {
-    this._q.setFromEuler(this._e.set(0, f.yaw, 0));
-    this._m.compose(this._v.set(f.x, f.y, f.z), this._q, this._one);
-    for (const m of this.meshes) m.setMatrixAt(f.i, this._m);
-    this.dirty = true;
-  }
+  _place(f) { this.people.place(f.i, f.x, f.y, f.z, f.yaw, f.moving); }
 
   // ------------------------------------------------------------ trip
   capacity() { return (this.player.bus?.spec.seatRows || 9) * 4; }
@@ -483,7 +456,7 @@ export class Passengers {
     this._prompt(still);
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.25; this._ui(); }
-    if (this.dirty) { for (const m of this.meshes) m.instanceMatrix.needsUpdate = true; this.dirty = false; }
+    this.people.tick(performance.now() / 1000);
   }
 
   _serve(dt) {
@@ -613,6 +586,7 @@ export class Passengers {
     for (const f of [...this.figs]) {
       const dx = f.tx - f.x, dz = f.tz - f.z, L = Math.hypot(dx, dz);
       if (L < 0.05) {
+        if (f.moving) { f.moving = false; this._place(f); }
         if (f.onArrive) { const cb = f.onArrive; f.onArrive = null; cb(); }
         continue;
       }
@@ -621,6 +595,7 @@ export class Passengers {
       const k = Math.min(1, step / L);
       f.x += dx * k; f.z += dz * k; f.y += (f.ty - f.y) * Math.min(1, dt * 3);
       f.yaw = Math.atan2(dx, dz);
+      f.moving = true;
       this._place(f);
     }
   }
