@@ -278,9 +278,10 @@ function tripLeft() {
   const goals = net.zillas.get(settings.trip.to)?.terminals || [];
   if (!route._back) {
     route._back = [];
-    const pts = route.segs.map((g) => [g.from, g.km0]);
-    pts.push([route.segs[route.segs.length - 1].to, route.totalKm]);
-    for (const [node, km] of pts) { const p = net.path(node, goals); if (p) route._back.push({ node, km, rest: net.pathKm(p) }); }
+    // (k: the corridor's segment that starts at the node, i.e. route.path.slice(0, k) are the roads up to it)
+    const pts = route.segs.map((g, k) => [g.from, g.km0, k]);
+    pts.push([route.segs[route.segs.length - 1].to, route.totalKm, route.segs.length]);
+    for (const [node, km, k] of pts) { const p = net.path(node, goals); if (p) route._back.push({ node, km, k, rest: net.pathKm(p) }); }
   }
   const here = route.realKm(player.s);
   let best = Infinity;
@@ -535,7 +536,10 @@ function pathDist(p, x, z) {
 // and on to the destination (so the way back works through interchanges too, and the HUD counts down again)
 function turnBack(dt) {
   const ph = player.phys;
-  if (settings.mode === 'free' || destTerminal() || player.side < 0 || ph.v < 3 || player.inTerminal
+  // (really driving back: on the return carriageway AND facing back along the road. On a 2-lane road the side
+  // follows the bus across the centre line, so an overtake on the right half is not a turn round: rebuilding the
+  // trip then would put the new road's start wall right in front of the bus)
+  if (settings.mode === 'free' || destTerminal() || player.side < 0 || player.heading > 0 || ph.v < 3 || player.inTerminal
     || route.junctions.some((j) => Math.abs(player.s - j.s) < (j.ic ? j.R : j.R + 60) + 60)) { player.backT = 0; return; }
   player.backT = (player.backT || 0) + dt;
   if (player.backT < 1.5) return;
@@ -548,6 +552,36 @@ function turnBack(dt) {
   const rest = goals.includes(node) ? [] : net.path(node, goals, { avoid: new Set([c.id]) });
   if (!rest) return;
   reroute([{ road: c.id, rev, cut }, ...rest], 0, `🔄 <span class="bn">রুট বদল</span> — back to ${settings.trip.to} via ${net.nodes[node].en.split(' (')[0]}`);
+}
+// R on a wrong road: back to the junction where the trip went off it, on the road that leads to the destination,
+// facing that way. Only ever a junction behind the bus (never a jump ahead along the wrong road).
+function resetToRightRoad() {
+  if (settings.mode === 'free' || destTerminal() || !route._back) return false;
+  const goals = net.zillas.get(settings.trip.to)?.terminals || [], here = route.realKm(player.s);
+  let best = null, bv = Infinity;
+  for (const b of route._back) {
+    if (b.k < 1 || b.km > here + 0.05 || goals.includes(b.node)) continue;
+    const v = here - b.km + b.rest;
+    if (v < bv) { bv = v; best = b; }
+  }
+  if (!best) return false;
+  const prefix = route.path.slice(0, best.k);
+  // on from the junction, not back down the road the trip came in on (unless that is the only way)
+  let rest = net.path(best.node, goals, { avoid: new Set([prefix[prefix.length - 1].road]) }) || net.path(best.node, goals);
+  if (!rest?.length) return false;
+  const oj = route.junctions.find((j) => j.k === best.k);
+  const fromS = oj ? (oj.ic ? oj.ic.s0 : oj.s) : route.segs[best.k].o;
+  const name = net.nodes[best.node].en.split(' (')[0];
+  reroute([...prefix, ...rest], fromS, `🔄 <span class="bn">সঠিক রাস্তা</span> — back at ${name}, on the road to ${settings.trip.to}`);
+  // just past the junction pad (or interchange), left lane, nose towards the destination
+  const nj = route.junctions.find((j) => j.k === best.k);
+  const s = Math.min(route.length - 60, nj ? (nj.ic ? nj.ic.s1 + 30 : nj.s + nj.R + 30) : route.segs[best.k].o + 30);
+  stream.buildNow(s, 1);
+  resetPlayer(s, route.prof(s).laneCenters[0]);
+  netRoads.buildNow(player.phys.pos.x, player.phys.pos.z);
+  traffic.rebase(0, s);                            // the traffic round the bus's new place
+  player.backT = 0;
+  return true;
 }
 // free drive: keep the road going ahead of the bus
 function extendFree() {
@@ -1258,9 +1292,10 @@ function handleKeys() {
   }
   if (input.hit('KeyR')) {
     const lc = route.prof(player.s).laneCenters[0];
-    resetPlayer(player.s, player.side > 0 ? -lc : lc);
+    const moved = resetToRightRoad();        // on a wrong road: back to where it went wrong, the right way round
+    if (!moved) resetPlayer(player.s, player.side > 0 ? -lc : lc);
     if (player.fuel <= 0) { player.fuel = 40; player.fuelCost += 40 * DIESEL_PRICE * 1.5; hud.toast('Supervisor brought 40 L of diesel in a jerrycan (৳ extra)'); }
-    hud.toast('Bus reset to the road');
+    if (!moved) hud.toast('Bus reset to the road');
   }
   if (input.hit('KeyH')) traffic.nudge(player);
   if (input.hit('F1')) { const h = $('help'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; }
