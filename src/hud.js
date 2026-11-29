@@ -291,7 +291,8 @@ export class HUD {
     const nm = (p, k) => p[k].split(' (')[0];
     $('arr-title').textContent = `Arrived in ${nm(dest, 'en')}`;
     $('arr-bn').textContent = `${nm(dest, 'bn')} — স্বাগতম!`;
-    const avg = st.elapsed > 1 ? this.route.realKm(this.route.length) / (st.elapsed / 3600) : 0;
+    // average of the speedometer over the drive: metres driven / seconds driving
+    const avg = st.elapsed > 1 ? (st.driven || 0) / st.elapsed * 3.6 : 0;
     const row = (k, v, cls = '') => `<div class="row ${cls}"><span>${k}</span><b>${v}</b></div>`;
     const stars = `<b class="stars">${'★'.repeat(Math.round(st.rating))}${'☆'.repeat(5 - Math.round(st.rating))}</b>`;
     let html = `<div class="arr-cols"><div class="arr-col">
@@ -299,7 +300,7 @@ export class HUD {
       ${row('Operator', opName)}
       ${row('Route', `${nm(this.route.startPlace, 'en')} → ${nm(dest, 'en')}`)}
       ${row('Drive time', `${fmtTime(st.elapsed)}${money?.record && money.prevBest != null ? ' <span class="rec">★ new record</span>' : ''}`)}
-      ${row('Average (map) speed', `${avg.toFixed(0)} km/h`)}
+      ${row('Average speed', `${avg.toFixed(0)} km/h`)}
       ${row('Collisions', st.crashes)}
       ${st.pax ? row('Passengers carried', `${st.pax.carried}${st.pax.missed ? ` · ${st.pax.missed} missed` : ''}`) : ''}
       ${st.pax ? `<div class="row"><span>Passenger rating</span>${stars}</div>` : ''}

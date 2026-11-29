@@ -622,7 +622,7 @@ function extendFree() {
 function restartTrip() {
   if (route.rerouted) { buildWorld(tripPath()); stream.buildNow(startPoint()[0], 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); }
   resetPlayer(...startPoint());
-  Object.assign(player, { elapsed: 0, odo: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, paidFlyovers: new Set(),
+  Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, paidFlyovers: new Set(),
     fuel: tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
@@ -1743,7 +1743,7 @@ function raceFrame(dt) {
     flags: { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL, indR: player.indR, reverse: ph.gear < 0 } });
   if (raceRun) raceUI.countdown(race.countdown(), {
     onBeep: (go) => { audio.tick(true); if (go) setTimeout(() => audio.tick(false), 120); },
-    onGo: () => { player.elapsed = 0; },
+    onGo: () => { player.elapsed = 0; player.driven = 0; },
   });
   raceT -= dt;
   if (raceT <= 0) { raceT = 0.5; raceUI.board(raceRun && race.inRace && state !== 'menu', raceRemainKm()); }
@@ -1812,6 +1812,8 @@ function frame(now) {
     player.elapsed += dt;
     // odometer, in real km (each road counts its own real length, like the route's km)
     { const c = route.segAt(player.s).chain; player.odo = (player.odo || 0) + Math.abs(ph.v) * dt * (c.km / c.length); }
+    // game metres actually driven (what the speedometer measures) -> the trip's average speed
+    player.driven = (player.driven || 0) + Math.abs(ph.v) * dt;
     player.crashCool -= dt;
     // game clock: 12 minutes per real minute, so a full Dhaka–Chattogram run takes most of a day
     player.clockMin += dt / 5;
