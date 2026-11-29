@@ -23,8 +23,11 @@ export class Mirrors {
     this.bus = bus;
     for (const glass of bus.mirrorGlass) {
       const { w, h, side } = glass.userData;
-      const rt = new THREE.WebGLRenderTarget(Math.round(360 * w / h), 360, { samples: 2 });
-      const cam = new THREE.PerspectiveCamera(30, w / h, 0.5, 900);
+      // (a car's or a bike's mirror is wide, not tall like a bus's: its longer side gets the 360 px, and it looks
+      // less far back; that wide view takes in ~3x more of the world, so it draws much more than a bus mirror)
+      const wide = w > h, px = wide ? [360, Math.round(360 * h / w)] : [Math.round(360 * w / h), 360];
+      const rt = new THREE.WebGLRenderTarget(px[0], px[1], { samples: 2 });
+      const cam = new THREE.PerspectiveCamera(30, w / h, 0.5, wide ? 450 : 900);
       const tex = rt.texture;
       glass.material = new THREE.ShaderMaterial({
         uniforms: { map: { value: tex }, dim: { value: 0.9 } },
@@ -45,14 +48,15 @@ export class Mirrors {
       const frame = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x0b0d10 }));
       const hud = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glass.material);
       this.hudScene.add(frame, hud);
-      this.items.push({ glass, rt, cam, side, hud, frame, aspect: w / h });
+      this.items.push({ glass, rt, cam, side, hud, frame, aspect: w / h, wide });
     }
   }
 
   layoutHUD(W, H) {
     this.hudCam.left = 0; this.hudCam.right = W; this.hudCam.top = H; this.hudCam.bottom = 0;
     this.hudCam.updateProjectionMatrix();
-    const mh = Math.min(260, H * 0.3), mw = mh * (this.items[0]?.aspect || 0.55);
+    // (a wide mirror: no wider than 300 px on screen)
+    const a = this.items[0]?.aspect || 0.55, mh = Math.min(260, H * 0.3, 300 / a), mw = mh * a;
     for (const it of this.items) {
       // driver-side (right, side -1) mirror on the right edge, kerb-side on the left
       const x = it.side < 0 ? W - 18 - mw / 2 : 18 + mw / 2;
@@ -73,7 +77,11 @@ export class Mirrors {
     const prevAuto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
     for (const it of this.items) it.glass.visible = false;
-    for (const it of this.items) {
+    // wide mirrors (car, bike): one of them each frame, in turn (each is still refreshed 30 times a second)
+    const turn = this.items.length > 1 && this.items[0].wide ? (this.frame >> (this.lowRes ? 1 : 0)) % this.items.length : -1;
+    for (let k = 0; k < this.items.length; k++) {
+      if (turn >= 0 && k !== turn) continue;
+      const it = this.items[k];
       it.glass.updateWorldMatrix(true, false);
       it.glass.getWorldPosition(p);
       n.set(0, 0, 1).transformDirection(it.glass.matrixWorld);
