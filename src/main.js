@@ -488,11 +488,15 @@ function onward(step, prefix = []) {
   if (settings.mode === 'free') return straight();
   const goals = net.zillas.get(settings.trip.to)?.terminals || [];
   if (goals.includes(far)) return [];
-  // carry on that way only if it is not much longer than turning round right here; otherwise it is the
-  // wrong road (the road goes on straight ahead, and the driver is told to turn round)
-  const on = net.path(far, goals, { avoid: new Set([step.road]) }), back = net.path(far, goals);
-  const Lr = net.roads.get(step.road).km;
-  if (on && (!back || net.pathKm(on) + 2 * Lr <= net.pathKm(back) + 30)) return on;
+  // carry on that way only if it is not much longer than turning round right here, at the junction the bus
+  // turned in at; otherwise it is the wrong road (the road goes on straight ahead, and the driver is told to turn
+  // round). (Both without this road: the way on from its far end, the way from the junction without it.)
+  const near = step.rev ? net.roads.get(step.road).to : net.roads.get(step.road).from;
+  const Lr = net.roads.get(step.road).km, skip = { avoid: new Set([step.road]) };
+  const on = net.path(far, goals, skip), turn = goals.includes(near) ? [] : net.path(near, goals, skip);
+  // (and always the right road when the best way from that junction is this road itself)
+  const best = goals.includes(near) ? null : net.path(near, goals);
+  if (on && (best?.[0]?.road === step.road || !turn || Lr + net.pathKm(on) <= net.pathKm(turn) + 30)) return on;
   const s = straight();
   s.wrong = true;
   return s;

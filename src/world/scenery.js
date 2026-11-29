@@ -719,7 +719,7 @@ function* hillsAndSeaChunk(route, ctx, mats) {
     for (let s = s0; s < s1; s += 40) ss.push(s);
     ss.push(s1);
     const rows = ss.length, cols = 46;
-    const pos = new Float32Array(rows * cols * 3), colr = new Float32Array(rows * cols * 3);
+    const pos = new Float32Array(rows * cols * 3), colr = new Float32Array(rows * cols * 3), flat = new Float32Array(rows * cols);
     const c = new THREE.Color();
     const p = new THREE.Vector3();
     for (let i = 0; i < rows; i++) {
@@ -733,13 +733,40 @@ function* hillsAndSeaChunk(route, ctx, mats) {
         let h = (hn(s / 700, lat / 500) * 0.6 + 0.55) * 140 * ramp * fade;
         h += Math.max(0, hn(s / 200 + 3, lat / 180)) * 25 * ramp * fade;
         h = Math.max(0, h);
-        // flatten the hills wherever another part of the trip (or a side road) runs through them
-        if (h > 0 && route.nearRoad(x, z, 40)) h = 0;
         const k = (i * cols + j) * 3;
-        pos[k] = x; pos[k + 1] = h - 0.5; pos[k + 2] = z;
-        c.setHSL(0.27 + hn(s / 90, lat / 80) * 0.03, 0.35, 0.2 + Math.min(0.12, h / 900) + hn(s / 60, lat / 50) * 0.03);
-        colr[k] = c.r; colr[k + 1] = c.g; colr[k + 2] = c.b;
+        pos[k] = x; pos[k + 1] = h; pos[k + 2] = z;
+        // flatten the hills wherever another part of the trip (or any other road) runs through them
+        flat[i * cols + j] = h > 0 && route.nearRoad(x, z, 40) ? 0 : 1e9;
       }
+    }
+    // ... and let them rise gently away from such a road, never straight up from its edge (the grid is 40-45 m:
+    // one flattened point next to a 140 m one made a wall across the road, e.g. round Oxygen in Chattogram)
+    // (distance in grid steps from the nearest flattened point, by a two-pass chamfer sweep)
+    const D1 = 1, D2 = Math.SQRT2;
+    for (let pass = 0; pass < 2; pass++) {
+      const fw = pass === 0;
+      for (let ii = 0; ii < rows; ii++) {
+        const i = fw ? ii : rows - 1 - ii;
+        for (let jj = 0; jj < cols; jj++) {
+          const j = fw ? jj : cols - 1 - jj, q = i * cols + j;
+          let v = flat[q];
+          const di = fw ? -1 : 1;
+          if (i + di >= 0 && i + di < rows) {
+            v = Math.min(v, flat[q + di * cols] + D1);
+            if (j - 1 >= 0) v = Math.min(v, flat[q + di * cols - 1] + D2);
+            if (j + 1 < cols) v = Math.min(v, flat[q + di * cols + 1] + D2);
+          }
+          if (j + di >= 0 && j + di < cols) v = Math.min(v, flat[q + di] + D1);      // (the row's previous point in this sweep)
+          flat[q] = v;
+        }
+      }
+    }
+    for (let q = 0; q < rows * cols; q++) {
+      const k = q * 3, i = Math.floor(q / cols), j = q % cols;
+      const h = pos[k + 1] * THREE.MathUtils.smoothstep(flat[q], 0, 5);
+      pos[k + 1] = h - 0.5;
+      c.setHSL(0.27 + hn(ss[i] / 90, (220 + j * 45) / 80) * 0.03, 0.35, 0.2 + Math.min(0.12, h / 900) + hn(ss[i] / 60, (220 + j * 45) / 50) * 0.03);
+      colr[k] = c.r; colr[k + 1] = c.g; colr[k + 2] = c.b;
     }
     const idx = [];
     for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols - 1; j++) {
