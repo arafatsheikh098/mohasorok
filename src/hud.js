@@ -273,8 +273,10 @@ export class HUD {
       g.fillText(label, cx, cy + R * 0.5);
     };
     if (this.unlimited) dial(78, 80, 66, st.kmh, 400, 50, 'km/h', 0);      // ⚡ Unlimited race: no limit mark
-    else dial(78, 80, 66, st.kmh, 160, 20, 'km/h', SPEED_LIMIT);
-    dial(222, 80, 66, st.rpm, 3000, 500, 'x1000 rpm', 2300);
+    else dial(78, 80, 66, st.kmh, st.maxKmh || 160, (st.maxKmh || 160) > 160 ? 40 : 20, 'km/h', SPEED_LIMIT);
+    // (a car or a bike revs far higher than the bus's diesel)
+    const rmax = st.rpmMax || 3000;
+    dial(222, 80, 66, st.rpm, rmax, rmax > 3000 ? (rmax > 9000 ? 2000 : 1000) : 500, 'x1000 rpm', st.redline || 2300);
   }
 
   // money = the career settlement for this trip (career.finishTrip), shown as a profit breakdown

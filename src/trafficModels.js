@@ -387,6 +387,19 @@ export function buildCar(seed) {
   return { root, mats, len: g._L, wid: g._W, wheels, wheelR: g._R, kind: 'car', lampY: g._lampY };
 }
 
+// the player's own car (src/personal.js): the same shaped sedan / SUV in a chosen colour, with its own lamps
+// (its glass is see-through: you look out of it from the driver's seat, and others see the driver)
+const clearGlass = new THREE.MeshPhysicalMaterial({ color: 0x8fa4b0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false, clearcoat: 1 });
+export function buildCarModel(model, hex, own = false) {
+  const mats = lights();
+  const name = model === 'suv' ? 'suv' : 'sedan';
+  const paintMat = own ? paint(hex).clone() : paint(hex);     // (your own: its own paint, the cabin is cut out of it)
+  const root = assemble(name, name === 'suv' ? makeSUV : makeSedan, { ...partMats(paintMat, mats), glass: clearGlass });
+  const g = modelCache.get(name);
+  const wheels = shapedWheels(root, g._R, name === 'suv' ? 0.27 : 0.21, g._wheels, 'alloy');
+  return { root, mats, g, wheels, paintMat };
+}
+
 // --- microbus (Toyota Hiace / Noah: the white "micro" of every Bangladeshi highway)
 function makeMicro() {
   const kit = new Kit();

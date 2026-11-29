@@ -24,6 +24,7 @@ import { initRoad, roadChunk, streetGlowMat } from './world/road.js';
 import { initScenery } from './world/scenery.js';
 import { OPERATORS, paintSide } from './operators.js';
 import { BUS_TYPES, buildBus, setBusLights, drawGauges } from './busModel.js';
+import { PERSONAL, isPersonal, buildPersonal, paintsFor } from './personal.js';
 import { BusPhysics } from './physics.js';
 import { Traffic } from './traffic.js';
 import { CameraRig, CAM_MODES } from './camera.js';
@@ -95,9 +96,22 @@ if (!settings.trip?.from || !settings.trip?.to) settings.trip = settings.dir ===
 if (settings.trip.from === '@here' && !settings.at?.road) settings.trip.from = settings.at?.zilla || 'Dhaka';
 settings.seats = settings.seats || {};
 settings.type = career.ownedType(settings.type);     // career: only buses the company owns can be driven
+// the vehicle: 'bus' (passengers, fares, the company), or your own 'car', 'suv' or 'bike' (src/personal.js)
+if (!isPersonal(settings.vehicle)) settings.vehicle = 'bus';
+settings.paints = settings.paints || {};
+const onBus = () => settings.vehicle === 'bus';
+const vspec = () => player.bus?.spec || {};
+const paintOf = (k = settings.vehicle) => { const p = paintsFor(k); return p[Math.min(p.length - 1, settings.paints[k] || 0)][1]; };
+// fuel, tank and tolls follow the vehicle (a car: octane at ৳135, a bike's 11 L tank, a car's toll a quarter of a bus's)
+const OCTANE_PRICE = 135;
+const tankL = () => vspec().tank || TANK_LITRES;
+const kmPerL = () => vspec().kmpl || BUS_KM_PER_LITRE;
+const fuelPrice = () => (vspec().fuelName === 'octane' ? OCTANE_PRICE : DIESEL_PRICE);
+const fuelName = () => vspec().fuelName || 'diesel';
+const tollOf = (g) => { const f = g.fee || TOLL_FEE, k = vspec().tollK; return k ? Math.max(20, Math.round((f * k) / 10) * 10) : f; };
 function saveSettings() {
-  const { type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode } = settings;
-  try { localStorage.setItem(SAVE('settings'), JSON.stringify({ v: 2, type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, opId: settings.op.id })); } catch { /* private mode */ }
+  const { type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints } = settings;
+  try { localStorage.setItem(SAVE('settings'), JSON.stringify({ v: 2, type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints, opId: settings.op.id })); } catch { /* private mode */ }
 }
 let route, chunks, sky, road, scenery, hud, traffic, rig, facilities, mirrors, aicams;   // eslint-disable-line prefer-const
 let net, stream, corridorRoot, tripMenu, netRoads;   // the road network, the world streamer, and the per-trip objects (src/world/stream.js)
@@ -115,7 +129,10 @@ const race = new Race(scene);
 let raceUI = null, raceRun = false;
 // ⚡ an Unlimited race (the host's room mode): no limiter, no speed limits or fines, light traffic
 let unlimitedRun = false;
-const raceMe = () => ({ name: localStorage.getItem(SAVE('name')) || 'Driver', op: settings.op.id, opName: settings.op.en, type: settings.type });
+const raceMe = () => onBus()
+  ? { name: localStorage.getItem(SAVE('name')) || 'Driver', op: settings.op.id, opName: settings.op.en, type: settings.type }
+  // a car or a bike: its paint goes in `op` (friends see your colour)
+  : { name: localStorage.getItem(SAVE('name')) || 'Driver', op: `#${paintOf().toString(16).padStart(6, '0')}`, opName: PERSONAL[settings.vehicle].name, type: settings.vehicle };
 const player = {
   bus: null, phys: null, s: 0, d: 0, hint: -1, len: 12, wid: 2.5, v: 0,
   lights: false, indL: false, indR: false, blinkT: 0, blink: false,
@@ -186,11 +203,12 @@ const clockText = (mins) => `${String(Math.floor(mins / 60) % 24).padStart(2, '0
 
 function createPlayerBus() {
   if (player.bus) scene.remove(player.bus.root);
-  const bus = buildBus(settings.type, settings.op, { interior: true, texScale: 1, seed: 7 });
+  const bus = onBus() ? buildBus(settings.type, settings.op, { interior: true, texScale: 1, seed: 7 }) : buildPersonal(settings.vehicle, paintOf(), { own: true });
   scene.add(bus.root);
+  renderer.localClippingEnabled = !!bus.clipUpdate;
   // headlight beam
   const spot = new THREE.SpotLight(0xfff1d6, 0, 160, 0.5, 0.55, 1.25);
-  spot.position.set(0, bus.spec.floor + 0.9, bus.spec.front + 0.2);
+  spot.position.set(0, bus.personal ? bus.spec.lampY : bus.spec.floor + 0.9, bus.spec.front + 0.2);
   spot.target.position.set(0, 0, bus.spec.front + 35);
   bus.body.add(spot, spot.target);
   player.spot = spot;
@@ -205,6 +223,9 @@ function createPlayerBus() {
   // the Sakura Non-AC with the speed code: a tuned engine and the limiter at 160 km/h (the normal limit is 140)
   if (speedUnlocked()) { player.phys.governor = 160 / 3.6; player.phys.torqueScale *= 1.5; }
   player.len = bus.spec.L;
+  // the camera, the engine sound and the dials follow the vehicle
+  if (rig) { rig.dist = bus.spec.cam?.dist ?? 19; rig.headPitch = bus.spec.headPitch ?? -0.04; }
+  audio.setEngine(bus.spec.sound || 'bus');
   player.wid = bus.spec.W;
   if (mirrors) mirrors.attach(bus);
   playerBoard();
@@ -214,7 +235,7 @@ function createPlayerBus() {
 
 // ---------- speed code: only for the Sakura AK1J Non-AC. Any code can be typed; only the right one works ----------
 const SPEED_CODE = '0987';
-function speedCodeApplies() { return settings.op?.id === 'sakura' && settings.type === 'local'; }
+function speedCodeApplies() { return onBus() && settings.op?.id === 'sakura' && settings.type === 'local'; }
 function speedUnlocked() { return speedCodeApplies() && settings.speedCode === SPEED_CODE; }
 function renderSpeedCode() {
   const row = $('speed-code'), inp = $('speed-code-in'), msg = $('speed-code-msg');
@@ -598,16 +619,18 @@ function restartTrip() {
   if (route.rerouted) { buildWorld(tripPath()); stream.buildNow(startPoint()[0], 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); }
   resetPlayer(...startPoint());
   Object.assign(player, { elapsed: 0, odo: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, paidFlyovers: new Set(),
-    fuel: TANK_LITRES * START_FUEL, fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
+    fuel: tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
   traffic.init(player.s);
   setTime(settings.time);                       // clock back to the chosen start time
   Object.assign(player, { sinceBreak: 0, breaks: 0, breakWarned: false, resting: 0, restPrompt: false, termHint: false, arriveT: 0, inTerminal: route.terminalAt(player.s, player.d) });
   // a multiplayer race: no passengers, no passenger voices (a practice / solo trip has them)
-  if (passengers) passengers.race = raceRun;
-  hud.noPax = raceRun;
-  voice.noPax = raceRun;
+  // (your own car or bike: no passengers, no bus helper calling out)
+  if (passengers) passengers.race = raceRun || !onBus();
+  hud.noPax = raceRun || !onBus();
+  voice.noPax = raceRun || !onBus();
+  voice.noHelper = !onBus();
   passengers?.reset();
   police?.reset();
   weather?.reset(sky.hour);
@@ -615,7 +638,7 @@ function restartTrip() {
 
 // rest stops: stop in the lot and press F for a 20-minute passenger break (clock moves on, passengers happier)
 function restLogic(dt) {
-  if (raceRun) return;                 // a race: no passengers asking for a break
+  if (raceRun || !onBus()) return;     // a race, or your own car / bike: no passengers asking for a break
   player.sinceBreak += dt / 5;
   if (player.sinceBreak > 180 && !player.breakWarned) {
     player.breakWarned = true;
@@ -809,7 +832,7 @@ function tollLogic(dt) {
     if (g.holdPlayer && (ahead < -(player.len / 2 + 6) || ahead > 60)) g.holdPlayer = false;
     if (!inLane || g.holdPlayer) continue;
     if (ahead > 0 && ahead < 70 && player.promptCool <= 0) {
-      hud.toast(`<span class="bn">টোল প্লাজা</span> — stop at the barrier to pay ৳${g.fee || TOLL_FEE}`, '', 3000);
+      hud.toast(`<span class="bn">টোল প্লাজা</span> — stop at the barrier to pay ৳${tollOf(g)}`, '', 3000);
       voice.say('helper.toll');
       player.promptCool = 12;
     }
@@ -818,9 +841,9 @@ function tollLogic(dt) {
       if (player.tollWait > 1.2) {
         player.tollWait = 0;
         g.holdPlayer = true;
-        player.tollCost += g.fee || TOLL_FEE;
+        player.tollCost += tollOf(g);
         audio.tick(true);
-        hud.toast(`Toll paid ৳${g.fee || TOLL_FEE} — <span class="bn">ধন্যবাদ</span>, gate opening`, 'good', 3000);
+        hud.toast(`Toll paid ৳${tollOf(g)} — <span class="bn">ধন্যবাদ</span>, gate opening`, 'good', 3000);
       }
     } else if (Math.abs(ph.v) > 1) player.tollWait = 0;
   }
@@ -873,30 +896,30 @@ function fuelLogic(dt) {
   const ph = player.phys;
   const realKm = (Math.abs(ph.v) * dt) * (route.totalKm / route.length);
   if (!player.refuelling) {
-    player.fuel = Math.max(0, player.fuel - (realKm / BUS_KM_PER_LITRE) * (0.45 + 0.9 * ph.throttle) - dt * 0.0012);
+    player.fuel = Math.max(0, player.fuel - (realKm / kmPerL()) * (0.45 + 0.9 * ph.throttle) - dt * 0.0012 * (onBus() ? 1 : 0.15));
   }
-  const frac = player.fuel / TANK_LITRES;
+  const frac = player.fuel / tankL();
   if (frac < 0.15 && player.fuelWarn < 1) { player.fuelWarn = 1; hud.toast('⛽ Fuel low (15%) — refuel at the next filling station', 'bad', 4500); voice.say('helper.fuel'); }
   if (frac < 0.05 && player.fuelWarn < 2) { player.fuelWarn = 2; hud.toast('⛽ Fuel reserve! The engine will stop soon', 'bad', 4500); }
   if (player.fuel <= 0 && player.fuelWarn < 3) { player.fuelWarn = 3; hud.toast('Out of fuel! Press R and refuel… (call the supervisor)', 'bad', 5000); player.fuel = 0; }
   const st = route.stationAt(player.s, player.d);
   const atPump = st && Math.abs(player.s - st.sc) < 15 && Math.abs(ph.v) < 0.5;
-  if (atPump && !player.refuelling && player.fuel < TANK_LITRES - 1) {
+  if (atPump && !player.refuelling && player.fuel < tankL() - 1) {
     $('prompt').style.display = 'block';
-    $('prompt').innerHTML = `⛽ <b>${st.en}</b> — press <kbd>F</kbd> to refuel (diesel ৳${DIESEL_PRICE}/L)`;
+    $('prompt').innerHTML = `⛽ <b>${st.en}</b> — press <kbd>F</kbd> to refuel (${fuelName()} ৳${fuelPrice()}/L)`;
     if (input.hit('KeyF')) { player.refuelling = true; player.refuelStart = player.fuel; return; }
   } else if (!player.refuelling) $('prompt').style.display = 'none';
   if (player.refuelling) {
     $('prompt').style.display = 'block';
-    const add = Math.min(TANK_LITRES - player.fuel, 30 * dt);
+    const add = Math.min(tankL() - player.fuel, (onBus() ? 30 : 8) * dt);
     player.fuel += add;
-    player.fuelCost += add * DIESEL_PRICE;
-    $('prompt').innerHTML = `⛽ Refuelling… ${Math.round(player.fuel)} / ${TANK_LITRES} L &nbsp; <b>৳${Math.round((player.fuel - player.refuelStart) * DIESEL_PRICE).toLocaleString('en-IN')}</b>`;
-    if (player.fuel >= TANK_LITRES - 0.01 || !atPump || input.hit('KeyF')) {
+    player.fuelCost += add * fuelPrice();
+    $('prompt').innerHTML = `⛽ Refuelling… ${Math.round(player.fuel)} / ${tankL()} L &nbsp; <b>৳${Math.round((player.fuel - player.refuelStart) * fuelPrice()).toLocaleString('en-IN')}</b>`;
+    if (player.fuel >= tankL() - 0.01 || !atPump || input.hit('KeyF')) {
       player.refuelling = false;
       const litres = player.fuel - player.refuelStart;
-      if (litres > 1) hud.toast(`Refuelled ${Math.round(litres)} L — paid ৳${Math.round(litres * DIESEL_PRICE).toLocaleString('en-IN')}`, 'good', 3500);
-      player.fuelWarn = player.fuel / TANK_LITRES > 0.2 ? 0 : player.fuelWarn;
+      if (litres > 1) hud.toast(`Refuelled ${Math.round(litres)} L — paid ৳${Math.round(litres * fuelPrice()).toLocaleString('en-IN')}`, 'good', 3500);
+      player.fuelWarn = player.fuel / tankL() > 0.2 ? 0 : player.fuelWarn;
       $('prompt').style.display = 'none';
     }
   }
@@ -929,6 +952,7 @@ function placeBusModel(dt) {
   bus.pivot.rotation.set(phys.pitch, 0, phys.roll);
   for (const w of bus.wheels.front) w.rotation.y = phys.steer;
   for (const w of bus.wheels.all) w.rotation.x = phys.wheelSpin;
+  bus.clipUpdate?.();                  // your own car: its cabin cut out of the body (src/personal.js)
   // the wheel turns with how hard you steer: a real coach has a slower ratio at speed, but a tiny
   // wheel movement looks unresponsive, so the visual ratio grows with speed
   if (bus.steeringWheel) bus.steeringWheel.rotation.z = THREE.MathUtils.clamp(phys.steer * 18 * (1 + Math.abs(phys.v) / 12), -2.7, 2.7);
@@ -1008,7 +1032,8 @@ function events(dt) {
     state = 'arrived';
     if (raceEnd) { race.finish(player); hud.toast(`🏁 Finished in ${fmtRace(race.raceTime())}!`, 'good', 4000); }
     passengers?.finishTrip();          // everyone still aboard gets down at the terminal
-    hud.arrival(player, settings.op.en, route.endPlace, career.finishTrip(player, { dir: tripKey(), km: route.totalKm }));
+    // (your own car or bike: no fares and no company money, just the drive)
+    hud.arrival(player, onBus() ? settings.op.en : PERSONAL[settings.vehicle].name, route.endPlace, onBus() ? career.finishTrip(player, { dir: tripKey(), km: route.totalKm }) : null);
     if (settings.mode !== 'free') {
       const back = settings.trip.from === '@here' ? (settings.at?.near || 'Dhaka') : settings.trip.from;
       settings.at = { zilla: settings.trip.to };
@@ -1160,7 +1185,8 @@ function handleCrashes(crashes) {
 
 // ---------- driver's seat adjustment (saved per bus type) ----------
 const SEAT_LIM = { x: [-0.45, 0.45], y: [-0.3, 0.35], z: [-0.5, 0.45], fov: [50, 100] };
-function seatOf() { return settings.seats[settings.type] || (settings.seats[settings.type] = { x: 0, y: 0, z: 0, fov: 78 }); }
+const seatKey = () => (onBus() ? settings.type : settings.vehicle);
+function seatOf() { return settings.seats[seatKey()] || (settings.seats[seatKey()] = { x: 0, y: 0, z: 0, fov: 78 }); }
 function applySeat() {
   const st = seatOf();
   rig.seat.set(st.x, st.y, st.z);
@@ -1193,7 +1219,7 @@ function initSeatPanel() {
   $('gfx-btn').onclick = (e) => { e.currentTarget.blur(); if (state === 'drive') cycleGraphics(); };
   gfxLabel();
   $('seat-close').onclick = () => toggleSeatPanel(false);
-  $('seat-reset').onclick = () => { settings.seats[settings.type] = { x: 0, y: 0, z: 0, fov: 78 }; applySeat(); saveSettings(); };
+  $('seat-reset').onclick = () => { settings.seats[seatKey()] = { x: 0, y: 0, z: 0, fov: 78 }; applySeat(); saveSettings(); };
   document.getElementById('t-seat')?.addEventListener('pointerdown', (e) => { e.preventDefault(); toggleSeatPanel(); });
   // phones: the trip panel is hidden to keep the view clear; tap the place name to show or hide it
   if (IS_TOUCH) $('place')?.addEventListener('pointerdown', () => document.body.classList.toggle('show-trip'));
@@ -1294,8 +1320,12 @@ function handleKeys() {
     const lc = route.prof(player.s).laneCenters[0];
     const moved = resetToRightRoad();        // on a wrong road: back to where it went wrong, the right way round
     if (!moved) resetPlayer(player.s, player.side > 0 ? -lc : lc);
-    if (player.fuel <= 0) { player.fuel = 40; player.fuelCost += 40 * DIESEL_PRICE * 1.5; hud.toast('Supervisor brought 40 L of diesel in a jerrycan (৳ extra)'); }
-    if (!moved) hud.toast('Bus reset to the road');
+    if (player.fuel <= 0) {
+      const l = Math.min(40, Math.round(tankL() * 0.5));
+      player.fuel = l; player.fuelCost += l * fuelPrice() * 1.5;
+      hud.toast(onBus() ? 'Supervisor brought 40 L of diesel in a jerrycan (৳ extra)' : `A roadside shop sold you ${l} L of ${fuelName()} in bottles (৳ extra)`);
+    }
+    if (!moved) hud.toast(onBus() ? 'Bus reset to the road' : 'Back on the road');
   }
   if (input.hit('KeyH')) traffic.nudge(player);
   if (input.hit('F1')) { const h = $('help'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; }
@@ -1372,6 +1402,7 @@ function togglePause() {
 function buildMenu() {
   renderOps();
   renderGarage();
+  renderVehicles();
   initSpeedCode();
   const times = $('times');
   TIME_ORDER.forEach((k, i) => {
@@ -1415,7 +1446,7 @@ function buildMenu() {
     if (!career.owns(settings.type)) { settings.type = career.ownedType(settings.type); createPlayerBus(); applySeat(); saveSettings(); }
     renderGarage(); renderCompany(); renderStats();
   };
-  const feedback = () => window.open(feedbackURL({ type: BUS_TYPES[settings.type]?.name, route: `${settings.trip.from} → ${settings.trip.to}`, opName: settings.op.en,
+  const feedback = () => window.open(feedbackURL({ type: onBus() ? BUS_TYPES[settings.type]?.name : PERSONAL[settings.vehicle].name, route: `${settings.trip.from} → ${settings.trip.to}`, opName: settings.op.en,
     where: state === 'paused' ? `${route.realKm(player.s).toFixed(0)} km from ${settings.trip.from}` : '' }), '_blank', 'noopener');
   $('feedback-menu').onclick = feedback;
   $('feedback-pause').onclick = feedback;
@@ -1427,6 +1458,38 @@ function buildMenu() {
   $('again').onclick = () => { $('arrival').style.display = 'none'; changeTrip(); tripMenu?.render(); startDrive(); };
   $('arr-menu').onclick = () => { $('arrival').style.display = 'none'; toMenu(); };
 }
+// ---------- the vehicle: the bus, or your own car / SUV / motorbike ----------
+const VEH_ICON = { bus: '🚌', car: '🚗', suv: '🚙', bike: '🏍️' };
+function renderVehicles() {
+  const el = $('vehicles');
+  el.innerHTML = '';
+  for (const k of ['bus', 'car', 'suv', 'bike']) {
+    const b = document.createElement('button');
+    b.className = k === settings.vehicle ? 'sel' : '';
+    b.innerHTML = k === 'bus' ? `${VEH_ICON.bus} Bus<small>passengers, fares, your company</small>` : `${VEH_ICON[k]} ${PERSONAL[k].name}<small>${PERSONAL[k].desc}</small>`;
+    b.onclick = () => {
+      if (settings.vehicle === k) return;
+      settings.vehicle = k; createPlayerBus(); applySeat(); saveSettings();
+      renderVehicles(); renderSpeedCode();
+      if (race.inRoom) race.hello(raceMe());
+    };
+    el.appendChild(b);
+  }
+  $('bus-only').style.display = onBus() ? '' : 'none';
+  const pe = $('paints');
+  pe.style.display = onBus() ? 'none' : 'flex';
+  if (onBus()) return;
+  pe.innerHTML = '<span>Colour</span>';
+  paintsFor(settings.vehicle).forEach(([name, hex], i) => {
+    const b = document.createElement('button');
+    b.title = name;
+    b.style.background = `#${hex.toString(16).padStart(6, '0')}`;
+    b.className = (settings.paints[settings.vehicle] || 0) === i ? 'sel' : '';
+    b.onclick = () => { settings.paints[settings.vehicle] = i; createPlayerBus(); saveSettings(); renderVehicles(); if (race.inRoom) race.hello(raceMe()); };
+    pe.appendChild(b);
+  });
+}
+
 // ---------- career: garage, company card, stats ----------
 function renderGarage() {
   const types = $('types');
@@ -1582,7 +1645,7 @@ function startDrive(isRace = false) {
   perf.t = 0; perf.n = 0; perf.warm = 0; perf.slow = 0;
   const nm = (p, k) => p[k].split(' (')[0];
   const via = [...new Set(route.segs.map((g) => g.chain.ref))].join(', ');
-  hud.toast(`<span class="bn">${settings.op.bn}</span> · ${BUS_TYPES[settings.type].name}${speedUnlocked() ? ' · ⚡ 160 km/h' : ''}<br><small>${nm(route.startPlace, 'en')} → ${nm(route.endPlace, 'en')} via ${via}. Drive on the LEFT.${IS_TOUCH ? ' Turn the wheel, hold GAS / BRAKE.' : ' Mirrors: V · Refuel: F'}</small>`, 'good', 5000);
+  hud.toast(`${onBus() ? `<span class="bn">${settings.op.bn}</span> · ${BUS_TYPES[settings.type].name}${speedUnlocked() ? ' · ⚡ 160 km/h' : ''}` : `${settings.vehicle === 'bike' ? '🏍️' : '🚗'} ${PERSONAL[settings.vehicle].name} <small>${PERSONAL[settings.vehicle].desc}</small>`}<br><small>${nm(route.startPlace, 'en')} → ${nm(route.endPlace, 'en')} via ${via}. Drive on the LEFT.${IS_TOUCH ? ' Turn the wheel, hold GAS / BRAKE.' : ' Mirrors: V · Refuel: F'}</small>`, 'good', 5000);
   voice.say('helper.depart', { place: nm(route.endPlace, 'bn').split(' ')[0], placeEn: nm(route.endPlace, 'en') });
 }
 
@@ -1779,13 +1842,13 @@ function frame(now) {
         elapsed: player.elapsed, odo: player.odo || 0, fines: player.fines, crashes: player.crashes, rating: player.rating,
         place: route.placeAt(player.s), clock, camLabel: rig.label(), indL: player.indL, indR: player.indR, blink,
         lights: player.lights, high: player.high, fog: player.fog, cruise: ph.cruise != null, cruiseKmh: (ph.cruise || 0) * 3.6, traffic: traffic.list,
-        side: player.side, heading: player.heading, fuel: player.fuel, tank: TANK_LITRES, costs: player.fuelCost + player.tollCost, mirrorsHud: mirrors.hudOn,
+        side: player.side, heading: player.heading, fuel: player.fuel, tank: tankL(), maxKmh: vspec().maxKmh || 160, rpmMax: vspec().rpmMax || 3000, redline: vspec().redline || 2300, costs: player.fuelCost + player.tollCost, mirrorsHud: mirrors.hudOn,
         friends: race.friends(),
         // a wrong road: the real way to the destination (back and on), not the end of this road
         left: settings.mode !== 'free' && !destTerminal() ? tripLeft() : null, kmPerM: route.totalKm / route.length,
       };
       hud.update(st);
-      if (rig.mode === 'cabin') drawGauges(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : 160, odo: route.realKm(player.s), fuel: player.fuel / TANK_LITRES, temp: 0.45 + ph.throttle * 0.1, clock });
+      if (rig.mode === 'cabin') (player.bus.drawGauges || drawGauges)(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : vspec().maxKmh || 160, odo: route.realKm(player.s), fuel: player.fuel / tankL(), temp: 0.45 + ph.throttle * 0.1, clock });
     }
   } else if (state === 'menu') {
     // showroom orbit with the bus on the right half of the screen

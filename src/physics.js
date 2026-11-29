@@ -12,6 +12,13 @@ const G = 9.81;
 export const UNLIMITED = { acc: 8.5, pw: 260, brake: 11, grip: 11, steerV: 20 };
 const TORQUE = [[500, 900], [800, 1500], [1100, 1950], [1500, 1950], [1900, 1750], [2300, 1450], [2600, 0]];
 
+function curveAt(curve, rpm) {
+  for (let i = 0; i < curve.length - 1; i++) {
+    const [r0, t0] = curve[i], [r1, t1] = curve[i + 1];
+    if (rpm <= r1) return t0 + ((t1 - t0) * (Math.max(rpm, r0) - r0)) / (r1 - r0);
+  }
+  return 0;
+}
 function torqueAt(rpm) {
   for (let i = 0; i < TORQUE.length - 1; i++) {
     const [r0, t0] = TORQUE[i], [r1, t1] = TORQUE[i + 1];
@@ -45,6 +52,9 @@ export class BusPhysics {
     this.grip = 1;                    // road grip: 1 dry, ~0.75 on a wet road (weather.js)
     this.governor = 140 / 3.6;      // top speed limiter
     this.unlimited = false;           // ⚡ Unlimited race mode (UNLIMITED above)
+    this.drive = spec.drive || null;  // a car or a motorbike (src/personal.js), else the bus's diesel
+    if (this.drive?.top) this.governor = this.drive.top / 3.6;
+    else if (this.drive) this.governor = Infinity;
   }
 
   place(pos, yaw) {
@@ -86,37 +96,47 @@ export class BusPhysics {
     this.throttle = thr;
     this.brake = brk;
 
-    // gearbox
-    const wheelRpm = (speed / this.wheelR) * (60 / (2 * Math.PI));
-    const ratio = this.gear < 0 ? REV : GEARS[this.gear - 1];
-    let engineRpm = wheelRpm * ratio * FINAL;
-    if (this.shiftTimer > 0) this.shiftTimer -= dt;
-    if (this.gear > 0 && this.shiftTimer <= 0) {
-      if (engineRpm > 1750 && this.gear < GEARS.length) { this.gear++; this.shiftTimer = 0.45; }
-      else if (engineRpm < 950 && this.gear > 1) { this.gear--; this.shiftTimer = 0.35; }
-    }
-    const idle = 600;
-    const clutchRpm = Math.max(engineRpm, idle + thr * 700);
-    this.rpm += (clutchRpm - this.rpm) * Math.min(1, dt * 6);
-    const unl = this.unlimited;
-    if (unl) this.rpm = Math.min(this.rpm, 2550);     // (the gauge and engine sound stay in range far past the real top gear)
+    const D = this.drive, unl = this.unlimited;
+    let drive = 0, aero, roll, brakeF, engBrake;
+    if (D) {
+      // ---- a car or a motorbike (src/personal.js): its own torque curve, gearbox, drag and brakes
+      drive = this._personalDrive(dt, thr, speed, D, unl);
+      aero = 0.5 * 1.2 * D.CdA * this.v * this.v;
+      roll = (D.crr + this.offroad * 0.05) * this.mass * G;
+      brakeF = (brk * (unl ? Math.max(D.brake, UNLIMITED.brake) : D.brake) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);
+      const top = D.gears[D.gears.length - 1], ratio = this.gear > 0 ? D.gears[this.gear - 1] : top;
+      engBrake = thr < 0.05 && speed > 1 ? D.engBrake * this.mass * (ratio / top) ** 0.6 : 0;
+    } else {
+      // gearbox
+      const wheelRpm = (speed / this.wheelR) * (60 / (2 * Math.PI));
+      const ratio = this.gear < 0 ? REV : GEARS[this.gear - 1];
+      const engineRpm = wheelRpm * ratio * FINAL;
+      if (this.shiftTimer > 0) this.shiftTimer -= dt;
+      if (this.gear > 0 && this.shiftTimer <= 0) {
+        if (engineRpm > 1750 && this.gear < GEARS.length) { this.gear++; this.shiftTimer = 0.45; }
+        else if (engineRpm < 950 && this.gear > 1) { this.gear--; this.shiftTimer = 0.35; }
+      }
+      const idle = 600;
+      const clutchRpm = Math.max(engineRpm, idle + thr * 700);
+      this.rpm += (clutchRpm - this.rpm) * Math.min(1, dt * 6);
+      if (unl) this.rpm = Math.min(this.rpm, 2550);     // (the gauge and engine sound stay in range far past the real top gear)
 
-    let drive = 0;
-    if (this.shiftTimer <= 0 && thr > 0) {
-      const T = torqueAt(this.rpm) * this.torqueScale;
-      drive = (thr * T * ratio * FINAL * 0.88) / this.wheelR;
-      if (this.gear > 0 && this.v > this.governor) drive *= Math.max(0, 1 - (this.v - this.governor) * 2);
-      if (this.gear < 0 && speed > 4) drive = 0;
+      if (this.shiftTimer <= 0 && thr > 0) {
+        const T = torqueAt(this.rpm) * this.torqueScale;
+        drive = (thr * T * ratio * FINAL * 0.88) / this.wheelR;
+        if (this.gear > 0 && this.v > this.governor) drive *= Math.max(0, 1 - (this.v - this.governor) * 2);
+        if (this.gear < 0 && speed > 4) drive = 0;
+      }
+      aero = 0.5 * 1.2 * 0.6 * 8.2 * this.v * this.v;
+      roll = (0.009 + this.offroad * 0.05) * this.mass * G;
+      brakeF = (brk * (unl ? UNLIMITED.brake : 6.5) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
+      // engine braking / retarder when off throttle
+      engBrake = thr < 0.05 && speed > 1 ? 0.25 * this.mass * (this.gear > 0 ? 1 / this.gear + 0.15 : 0.2) : 0;
     }
     // ⚡ no gear changes eating the pull, no limiter: traction first, then constant power
     if (unl && this.gear > 0 && thr > 0) drive = thr * this.mass * Math.min(UNLIMITED.acc, UNLIMITED.pw / Math.max(1, speed));
     const dir = this.gear < 0 ? -1 : 1;
     const sgn = Math.sign(this.v) || dir;
-    const aero = 0.5 * 1.2 * 0.6 * 8.2 * this.v * this.v;
-    const roll = (0.009 + this.offroad * 0.05) * this.mass * G;
-    const brakeF = (brk * (unl ? UNLIMITED.brake : 6.5) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
-    // engine braking / retarder when off throttle
-    const engBrake = thr < 0.05 && speed > 1 ? 0.25 * this.mass * (this.gear > 0 ? 1 / this.gear + 0.15 : 0.2) : 0;
 
     const push = (dir * drive) / this.mass;
     const resist = (aero + roll + brakeF + engBrake) / this.mass;
@@ -134,12 +154,14 @@ export class BusPhysics {
     // (about 0.6 g, what a coach on good tyres can hold). Before, a grip cap and an extra
     // understeer factor stacked up to only ~3 m/s² at 90 km/h, so curves and quick
     // overtakes could not be made.
-    const under = 1 / (1 + (speed / 40) ** 2 * 0.5);
-    const A_MAX = (unl ? UNLIMITED.grip : 6.0) * this.grip;     // less cornering grip in the wet
-    const maxSteer = Math.min(0.62 / (1 + (speed / (unl ? UNLIMITED.steerV : 14)) ** 2), Math.atan((A_MAX * this.wheelbase) / Math.max(1, speed * speed * under)));
+    // (a car or a bike: its own lock, grip and understeer — a car holds ~0.85 g, a sport bike leans to ~40°)
+    const under = 1 / (1 + (speed / 40) ** 2 * (D ? D.under : 0.5));
+    const A_MAX = (unl ? Math.max(UNLIMITED.grip, D?.grip || 0) : D ? D.grip : 6.0) * this.grip;     // less cornering grip in the wet
+    const lock = D ? D.lock : 0.62, steerV = unl ? Math.max(UNLIMITED.steerV, D?.steerV || 0) : D ? D.steerV : 14;
+    const maxSteer = Math.min(lock / (1 + (speed / steerV) ** 2), Math.atan((A_MAX * this.wheelbase) / Math.max(1, speed * speed * under)));
     this.maxSteer = maxSteer;
     const target = input.steer * maxSteer;
-    const rate = (input.steer === 0 ? 2.4 : 1.8) * (1 / (1 + speed / 25)) + 0.5;
+    const rate = ((input.steer === 0 ? 2.4 : 1.8) * (1 / (1 + speed / 25)) + 0.5) * (D ? D.steerK : 1);
     this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * dt, rate * dt);
 
     const yawRate = (this.v * Math.tan(this.steer) * under) / this.wheelbase;
@@ -149,17 +171,55 @@ export class BusPhysics {
     this.pos.z += Math.cos(this.yaw) * this.v * dt;
 
     // body motion (springy)
-    const rollT = THREE.MathUtils.clamp(this.latAcc * 0.014, -0.07, 0.07); // lean to the outside of the turn
-    const pitchT = THREE.MathUtils.clamp(-this.lonAcc * 0.006, -0.04, 0.04);
-    this.roll += (rollT - this.roll) * Math.min(1, dt * 3.5);
+    let rollT, pitchT;
+    if (D?.lean) {
+      // a motorbike leans INTO the turn, as far as the cornering needs (tan lean = a / g); stopped, it rests on the left foot
+      const k = Math.min(1, speed / 3);
+      rollT = -Math.atan2(this.latAcc, G) * k - 0.1 * (1 - k);
+      pitchT = THREE.MathUtils.clamp(-this.lonAcc * D.pitch, -D.pitchMax, D.pitchMax);
+      this.roll += (rollT - this.roll) * Math.min(1, dt * 6);
+    } else {
+      rollT = D ? THREE.MathUtils.clamp(this.latAcc * D.roll, -D.rollMax, D.rollMax) : THREE.MathUtils.clamp(this.latAcc * 0.014, -0.07, 0.07); // lean to the outside of the turn
+      pitchT = D ? THREE.MathUtils.clamp(-this.lonAcc * D.pitch, -D.pitchMax, D.pitchMax) : THREE.MathUtils.clamp(-this.lonAcc * 0.006, -0.04, 0.04);
+      this.roll += (rollT - this.roll) * Math.min(1, dt * (D ? 5 : 3.5));
+    }
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 4);
     this.wheelSpin += (this.v / this.wheelR) * dt;
     void spec;
   }
 
+  // a car's or a bike's engine and gearbox: torque from its curve at the engine speed, through the gear and final
+  // drive to the wheel; shifts up sooner on a light throttle, later when floored; a clutch that slips at take-off
+  _personalDrive(dt, thr, speed, D, unl) {
+    const n = D.gears.length;
+    const perMs = 60 / (2 * Math.PI * this.wheelR);          // wheel rpm per m/s
+    if (this.gear > n) this.gear = n;
+    const ratio = this.gear < 0 ? (D.rev || D.gears[0]) : D.gears[this.gear - 1];
+    const engineRpm = speed * perMs * ratio;
+    if (this.shiftTimer > 0) this.shiftTimer -= dt;
+    if (this.gear > 0 && this.shiftTimer <= 0) {
+      const up = D.upLo + (D.upHi - D.upLo) * thr;
+      const nextRpm = this.gear < n ? speed * perMs * D.gears[this.gear] : 0;
+      if (engineRpm > up && this.gear < n && nextRpm > D.idle * 1.3) { this.gear++; this.shiftTimer = D.shiftT; }
+      else if (this.gear > 1 && speed * perMs * D.gears[this.gear - 2] < up * D.dnK) { this.gear--; this.shiftTimer = D.shiftT * 0.8; }
+    }
+    const slip = D.idle + thr * (D.redline * 0.32);            // the clutch slips at take-off
+    const target = Math.min(D.redline, Math.max(engineRpm, this.gear > 0 && thr > 0.05 ? slip : D.idle));
+    this.rpm += (target - this.rpm) * Math.min(1, dt * 8);
+    if (unl) this.rpm = Math.min(this.rpm, D.redline - 200);
+    if (thr <= 0 || this.shiftTimer > 0 && this.gear > 0) return 0;
+    if (this.gear < 0) return speed < D.revMax ? thr * this.mass * (D.rev ? 2.5 : 1.0) : 0;   // (a bike is pushed back with the feet)
+    const T = curveAt(D.curve, Math.max(this.rpm, D.idle));
+    let F = (thr * T * ratio * D.eta) / this.wheelR;
+    F = Math.min(F, D.acc0 * this.mass);                        // traction (a bike: before the front lifts)
+    if (engineRpm >= D.redline) F = 0;                          // rev limiter
+    if (this.v > this.governor) F *= Math.max(0, 1 - (this.v - this.governor) * 2);
+    return F;
+  }
+
   gearLabel() {
     if (this.gear < 0) return 'R';
     if (Math.abs(this.v) < 0.2 && this.throttle < 0.05) return 'N';
-    return 'D' + this.gear;
+    return (this.drive?.lean ? '' : 'D') + this.gear;      // (a bike: just the gear number)
   }
 }

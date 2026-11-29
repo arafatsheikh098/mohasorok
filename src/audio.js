@@ -59,11 +59,10 @@ export class GameAudio {
     // player horn
     this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0;
     const hf = ctx.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 2600;
-    for (const f of [415, 523, 622]) {
-      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(hf); o.start();
-    }
+    this.hornOscs = [415, 523, 622].map((f) => { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(hf); o.start(); return o; });
     hf.connect(this.hornGain).connect(this.master);
     this.lastSpeed = 0;
+    this.setEngine(this.kind || 'bus');
   }
 
   noise() {
@@ -77,9 +76,36 @@ export class GameAudio {
   resume() { this.ctx?.resume(); }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.7; }
 
+  // the player's engine and horn: 'bus' (six-cylinder diesel, air horn), 'car' (four-cylinder petrol, twin-tone horn)
+  // or 'bike' (155 cc single: one firing every second turn, a high revving buzz; a small horn)
+  setEngine(kind) {
+    this.kind = kind;
+    if (!this.ctx) return;
+    const hz = { bus: [415, 523, 622], car: [415, 500, 500], bike: [520, 524, 528] }[kind] || [415, 523, 622];
+    this.hornOscs.forEach((o, i) => o.frequency.setValueAtTime(hz[i], this.ctx.currentTime));
+    this.osc1.type = kind === 'bike' ? 'square' : 'sawtooth';
+  }
+
   update({ rpm, throttle, speed, cabin, braking }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    if (this.kind === 'car' || this.kind === 'bike') {
+      // petrol: firing frequency (4 cylinders: 2 a turn; a single: 1 every 2 turns, so the bike sings its harmonics)
+      const bike = this.kind === 'bike', f = bike ? rpm / 60 : rpm / 30;
+      this.osc1.frequency.setTargetAtTime(f, t, 0.03);
+      this.osc2.frequency.setTargetAtTime(bike ? f / 2 : f / 2, t, 0.03);
+      this.osc3.frequency.setTargetAtTime(bike ? f * 3 : f * 2, t, 0.03);
+      this.engFilter.frequency.setTargetAtTime((bike ? 500 : 260) + throttle * (bike ? 2600 : 1300) + rpm * (bike ? 0.12 : 0.22), t, 0.06);
+      this.engGain.gain.setTargetAtTime((bike ? 0.05 : 0.045) + throttle * (bike ? 0.12 : 0.08), t, 0.08);
+      this.clatGain.gain.setTargetAtTime(bike ? 0.004 + throttle * 0.008 : 0.002, t, 0.1);
+      this.turboGain.gain.setTargetAtTime(0, t, 0.2);
+      // no cabin around a rider: the wind is louder
+      this.windGain.gain.setTargetAtTime(Math.min(bike ? 0.32 : 0.2, (speed / 28) ** 2 * (bike ? 0.26 : 0.12)), t, 0.2);
+      this.windFilter.frequency.setTargetAtTime(300 + speed * 25, t, 0.2);
+      this.cabinFilter.frequency.setTargetAtTime(cabin && !bike ? 3200 : 7000, t, 0.1);
+      this.lastSpeed = speed;
+      return;
+    }
     const f = rpm / 20;
     this.osc1.frequency.setTargetAtTime(f, t, 0.05);
     this.osc2.frequency.setTargetAtTime(f / 2, t, 0.05);

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas, canvasTexture, rng, EN_FONT, BN_FONT, grassTexture } from './textures.js';
 import { paintSide, paintFront, paintRear, paintHeader, randomPlate, liveryFor, OPERATORS } from './operators.js';
 import { drawRegion } from './skins.js';
+import { setVehicleLights } from './trafficModels.js';
 import { buildAkShell, akFrontZ, akFrontBand, akGlassStrip, SKIRT } from './akBody.js';
 
 // debug: with ?debug in the URL the bus builder is exposed for livery screenshots (headless checks)
@@ -1197,6 +1198,7 @@ export function setBusDoor(bus, t) {
 }
 
 export function setBusLights(bus, { head = false, high = false, fog = false, brake = false, indL = false, indR = false, reverse = false, night = false }) {
+  if (bus.personal) { setVehicleLights(bus, { head, high, brake, indL, indR }); return; }     // a car or a bike (src/personal.js)
   const m = bus.mats;
   if (m.fog) m.fog.emissiveIntensity = fog ? 7 : 0.4;
   m.head.emissiveIntensity = high ? 11 : head ? 6 : 0;
@@ -1356,6 +1358,7 @@ export function setWipers(bus, t) {
 // text = { bn, en } or null to hide it. One small canvas per bus, redrawn only when the text changes.
 const boardGeo = new THREE.PlaneGeometry(1.05, 0.34);
 export function setBusRouteBoard(bus, text) {
+  if (bus.personal) return;           // (a car or a bike has no route placard)
   if (!bus.routeBoard) {
     const [c, x] = makeCanvas(512, 166);
     const tex = canvasTexture(c, { repeat: false });

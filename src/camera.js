@@ -50,16 +50,17 @@ export class CameraRig {
     if (this.mode === 'chase') {
       this.orbitYaw -= m.dx * 0.005;
       this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + m.dy * 0.003, 0.02, 1.2);
-      this.dist = THREE.MathUtils.clamp(this.dist * (1 + m.wheel * 0.001), 9, 60);
+      const cv = spec.cam;     // a car or a bike: closer and lower (src/personal.js)
+      this.dist = THREE.MathUtils.clamp(this.dist * (1 + m.wheel * 0.001), cv?.min ?? 9, 60);
       if (!m.down && !this.hold) this.orbitYaw *= Math.pow(0.35, dt); // drift back behind the bus
       // heading lags behind the bus a little (ETS2-like)
       let dy = phys.yaw - this.smoothYaw;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       this.smoothYaw += this.first ? dy : dy * Math.min(1, dt * 2.5);
       const yaw = this.smoothYaw + this.orbitYaw + (phys.v < -0.5 ? 0 : 0);
-      const h = this.dist * Math.sin(this.orbitPitch) + 2.5;
+      const h = this.dist * Math.sin(this.orbitPitch) + (cv?.up ?? 2.5);
       const back = this.dist * Math.cos(this.orbitPitch);
-      const target = center.clone().add(new THREE.Vector3(0, 2.2, 0));
+      const target = center.clone().add(new THREE.Vector3(0, cv?.h ?? 2.2, 0));
       const pos = target.clone().add(new THREE.Vector3(-Math.sin(yaw) * back, h, -Math.cos(yaw) * back));
       const pr = this.route.project(pos.x, pos.z, Math.round(playerS / this.route.DS));
       const ground = this.route.heightAt(pr.s, pr.d);
@@ -69,7 +70,7 @@ export class CameraRig {
       cam.lookAt(target);
     } else if (this.mode === 'cabin' || this.mode === 'bumper') {
       bus.body.updateWorldMatrix(true, false);
-      const local = this.mode === 'cabin' ? bus.driver.clone().add(this.seatLocal()) : new THREE.Vector3(0, 1.3, spec.front + 0.4);
+      const local = this.mode === 'cabin' ? bus.driver.clone().add(this.seatLocal()) : new THREE.Vector3(0, Math.min(1.3, spec.H * 0.8), spec.front + 0.4);
       if (this.mode === 'cabin' && Math.abs(cam.fov - this.seatFov) > 0.01) { cam.fov = this.seatFov; cam.updateProjectionMatrix(); }
       if (this.mode === 'cabin') {
         this.headYaw = THREE.MathUtils.clamp(this.headYaw - m.dx * 0.004, -2.6, 2.6);
@@ -82,7 +83,9 @@ export class CameraRig {
       cam.position.copy(local.applyMatrix4(bus.body.matrixWorld));
       const bodyQ = bus.body.getWorldQuaternion(this.tmpQ);
       const lookYaw = this.mode === 'cabin' ? this.headYaw + phys.steer * 0.25 : 0;
-      const head = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.mode === 'cabin' ? this.headPitch : -0.03, Math.PI + lookYaw, 0, 'YXZ'));
+      // a rider keeps the head more level than the leaning bike (spec.leanCam of the lean is taken out)
+      const unroll = spec.leanCam ? bus.pivot.rotation.z * spec.leanCam : 0;
+      const head = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.mode === 'cabin' ? this.headPitch : -0.03, Math.PI + lookYaw, unroll, 'YXZ'));
       cam.quaternion.copy(bodyQ).multiply(head);
     } else {
       // roadside camera that leapfrogs ahead of the bus
