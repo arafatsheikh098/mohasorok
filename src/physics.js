@@ -6,6 +6,10 @@ const GEARS = [5.0, 3.1, 2.05, 1.45, 1.05, 0.74];
 const REV = 4.8;
 const FINAL = 3.6;
 const G = 9.81;
+// ⚡ Unlimited race mode: no limiter and an engine far beyond any real bus. Traction-limited pull up to ~110 km/h
+// (0 → 100 km/h in about 3.5 s), then constant power, so it keeps pulling as long as you hold the pedal; only the
+// air drag sets the top speed (~360 km/h). Brakes and cornering grip are raised too, or no curve could be made.
+export const UNLIMITED = { acc: 8.5, pw: 260, brake: 11, grip: 11, steerV: 20 };
 const TORQUE = [[500, 900], [800, 1500], [1100, 1950], [1500, 1950], [1900, 1750], [2300, 1450], [2600, 0]];
 
 function torqueAt(rpm) {
@@ -40,6 +44,7 @@ export class BusPhysics {
     this.offroad = 0;
     this.grip = 1;                    // road grip: 1 dry, ~0.75 on a wet road (weather.js)
     this.governor = 140 / 3.6;      // top speed limiter
+    this.unlimited = false;           // ⚡ Unlimited race mode (UNLIMITED above)
   }
 
   place(pos, yaw) {
@@ -93,6 +98,8 @@ export class BusPhysics {
     const idle = 600;
     const clutchRpm = Math.max(engineRpm, idle + thr * 700);
     this.rpm += (clutchRpm - this.rpm) * Math.min(1, dt * 6);
+    const unl = this.unlimited;
+    if (unl) this.rpm = Math.min(this.rpm, 2550);     // (the gauge and engine sound stay in range far past the real top gear)
 
     let drive = 0;
     if (this.shiftTimer <= 0 && thr > 0) {
@@ -101,11 +108,13 @@ export class BusPhysics {
       if (this.gear > 0 && this.v > this.governor) drive *= Math.max(0, 1 - (this.v - this.governor) * 2);
       if (this.gear < 0 && speed > 4) drive = 0;
     }
+    // ⚡ no gear changes eating the pull, no limiter: traction first, then constant power
+    if (unl && this.gear > 0 && thr > 0) drive = thr * this.mass * Math.min(UNLIMITED.acc, UNLIMITED.pw / Math.max(1, speed));
     const dir = this.gear < 0 ? -1 : 1;
     const sgn = Math.sign(this.v) || dir;
     const aero = 0.5 * 1.2 * 0.6 * 8.2 * this.v * this.v;
     const roll = (0.009 + this.offroad * 0.05) * this.mass * G;
-    const brakeF = (brk * 6.5 * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
+    const brakeF = (brk * (unl ? UNLIMITED.brake : 6.5) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
     // engine braking / retarder when off throttle
     const engBrake = thr < 0.05 && speed > 1 ? 0.25 * this.mass * (this.gear > 0 ? 1 / this.gear + 0.15 : 0.2) : 0;
 
@@ -126,8 +135,8 @@ export class BusPhysics {
     // understeer factor stacked up to only ~3 m/s² at 90 km/h, so curves and quick
     // overtakes could not be made.
     const under = 1 / (1 + (speed / 40) ** 2 * 0.5);
-    const A_MAX = 6.0 * this.grip;     // less cornering grip in the wet
-    const maxSteer = Math.min(0.62 / (1 + (speed / 14) ** 2), Math.atan((A_MAX * this.wheelbase) / Math.max(1, speed * speed * under)));
+    const A_MAX = (unl ? UNLIMITED.grip : 6.0) * this.grip;     // less cornering grip in the wet
+    const maxSteer = Math.min(0.62 / (1 + (speed / (unl ? UNLIMITED.steerV : 14)) ** 2), Math.atan((A_MAX * this.wheelbase) / Math.max(1, speed * speed * under)));
     this.maxSteer = maxSteer;
     const target = input.steer * maxSteer;
     const rate = (input.steer === 0 ? 2.4 : 1.8) * (1 / (1 + speed / 25)) + 0.5;

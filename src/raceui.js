@@ -62,6 +62,7 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     if (notReady && !confirm(`${notReady} player${notReady > 1 ? 's are' : ' is'} not ready yet. Start anyway?`)) return;
     race.start();
   };
+  for (const b of $('race-mode').querySelectorAll('button')) b.onclick = () => { if (race.isHost) race.setMode(b.dataset.mode); };
   let ready = false;
   $('race-ready').onclick = () => { ready = !ready; race.ready(ready); };
   $('race-copy').onclick = async () => {
@@ -144,6 +145,11 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
       ? `🏁 <b class="bn">${A.bn} → ${B.bn}</b> <small>${A.en} → ${B.en}${km ? ` · ${Math.round(km)} km` : ''}</small>${race.isHost ? '<small class="race-hint">You are the host: pick the route above (From / To), everyone gets it</small>' : '<small class="race-hint">The host picks the route</small>'}`
       : race.isHost ? '<small class="race-hint">Pick the route on the map above — it is the race for everyone</small>' : '<small class="race-hint">Waiting for the host to pick the route…</small>';
     const phase = race.room?.phase;
+    // race mode: the host picks, everyone sees it (no picking mid-race)
+    for (const b of $('race-mode').querySelectorAll('button')) {
+      b.classList.toggle('sel', (race.unlimited ? 'unlimited' : 'normal') === b.dataset.mode);
+      b.disabled = !race.isHost || phase === 'race';
+    }
     const rows = race.players.map((p) => {
       const res = race.results[p.id];
       const state = phase === 'race' || phase === 'done'
@@ -186,7 +192,7 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     if (!show) return;
     const rows = race.standings(myKm);
     const t = race.countdown() > 0 ? 'starting…' : fmtRace(race.raceTime());
-    el.innerHTML = `<div class="rb-h"><span>🏁 Race ${race.code}</span><b>${t}</b></div>` + rows.map((r, k) => {
+    el.innerHTML = `<div class="rb-h"><span>${race.unlimited ? '⚡' : '🏁'} Race ${race.code}</span><b>${t}</b></div>` + rows.map((r, k) => {
       const right = r.res ? `🏁 ${fmtRace(r.res.time)}` : r.gone ? 'left' : r.km == null ? '…' : `${r.km.toFixed(r.km < 10 ? 1 : 0)} km`;
       return `<div class="rb-r${r.me ? ' me' : ''}${r.gone ? ' gone' : ''}"><em>${k + 1}</em><i style="background:${r.color}"></i><span>${esc(r.name)}</span><b>${right}</b></div>`;
     }).join('');
@@ -203,7 +209,7 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     const rows = race.standings(null);
     const mine = rows.findIndex((r) => r.me);
     const head = race.results[race.you] ? `<div class="rr-me">You finished <b>${ordinal(mine + 1)}</b> of ${rows.length}</div>` : '';
-    return `${head}<div class="arr-h">🏁 Race ${race.code} results</div>` + rows.map((r, k) => `<div class="row${r.me ? ' me' : ''}"><span><i class="dot" style="background:${r.color}"></i> ${k + 1}. ${esc(r.name)} <small>${esc(r.op)}</small></span><b>${r.res ? `${fmtRace(r.res.time)}${r.res.fines ? ` · fines ৳${Math.round(r.res.fines).toLocaleString('en-IN')}` : ''}` : r.gone ? 'left the race' : 'still driving…'}</b></div>`).join('');
+    return `${head}<div class="arr-h">🏁 Race ${race.code}${race.unlimited ? ' ⚡ Unlimited' : ''} results</div>` + rows.map((r, k) => `<div class="row${r.me ? ' me' : ''}"><span><i class="dot" style="background:${r.color}"></i> ${k + 1}. ${esc(r.name)} <small>${esc(r.op)}</small></span><b>${r.res ? `${fmtRace(r.res.time)}${r.res.fines ? ` · fines ৳${Math.round(r.res.fines).toLocaleString('en-IN')}` : ''}` : r.gone ? 'left the race' : 'still driving…'}</b></div>`).join('');
   }
 
   render();

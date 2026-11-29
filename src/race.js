@@ -147,6 +147,9 @@ export class Race {
   }
   send(m) { if (this.connected) this.ws.send(JSON.stringify(m)); }
   hello(me) { this.me = me; this.send({ t: 'hello', ...me }); }
+  // the host's race mode: 'normal' or 'unlimited'
+  setMode(mode) { if (this.isHost) this.send({ t: 'mode', mode }); }
+  get unlimited() { return this.room?.mode === 'unlimited'; }
   setTrip(trip) { if (this.isHost) this.send({ t: 'trip', trip: { from: trip.from, to: trip.to } }); }
   ready(v) { this.send({ t: 'ready', v }); }
   start() { if (this.isHost) this.send({ t: 'start' }); }

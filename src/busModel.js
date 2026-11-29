@@ -1210,11 +1210,11 @@ export function setBusLights(bus, { head = false, high = false, fog = false, bra
 }
 
 // Instrument cluster: speedo, tacho, small gauges, LCD and warning lamps.
-export function drawGauges(bus, { kmh, rpm, gear, cruise, lights, high = false, fog = false, indL, indR, limit, odo = 0, air = 8.2, fuel = 0.8, temp = 0.5, clock = '' }) {
+export function drawGauges(bus, { kmh, rpm, gear, cruise, lights, high = false, fog = false, indL, indR, limit, maxKmh = 160, odo = 0, air = 8.2, fuel = 0.8, temp = 0.5, clock = '' }) {
   if (!bus.gauge) return;
   const { ctx: c, tex, canvas } = bus.gauge;
   const hino = bus.spec.cockpit === 'ak';
-  if (hino) { drawHinoPanel(c, canvas.width, canvas.height, { kmh, rpm, gear, cruise, lights, high, fog, indL, indR, limit, fuel, temp, air }); tex.needsUpdate = true; return; }
+  if (hino) { drawHinoPanel(c, canvas.width, canvas.height, { kmh, rpm, gear, cruise, lights, high, fog, indL, indR, limit, maxKmh, fuel, temp, air }); tex.needsUpdate = true; return; }
   const W = canvas.width, H = canvas.height;
   const bg = c.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#15171a'); bg.addColorStop(1, '#07080a');
@@ -1253,7 +1253,7 @@ export function drawGauges(bus, { kmh, rpm, gear, cruise, lights, high = false, 
     c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6)); c.stroke();
     c.fillStyle = '#9aa3ab'; c.font = `600 15px ${EN_FONT}`; c.textAlign = 'center'; c.fillText(label, cx, cy + 18);
   };
-  dial(190, 210, 165, kmh, 160, 20, 10, 'km/h', null);
+  dial(190, 210, 165, kmh, maxKmh, maxKmh > 200 ? 50 : 20, 10, 'km/h', null);
   dial(834, 210, 165, rpm / 1000, 3, 0.5, 0.1, 'x1000 r/min', 2.3, (x) => x.toFixed(1).replace('.0', ''));
   // centre LCD
   c.fillStyle = '#0d1a14'; c.fillRect(392, 120, 240, 170);
@@ -1290,7 +1290,7 @@ export function drawGauges(bus, { kmh, rpm, gear, cruise, lights, high = false, 
 }
 
 // Classic Hino AK panel: grey metal face, small gauges on the left, tacho in the middle, big speedo on the right.
-function drawHinoPanel(c, W, H, { kmh, rpm, gear, cruise, lights, high, fog, indL, indR, fuel, temp, air }) {
+function drawHinoPanel(c, W, H, { kmh, rpm, gear, cruise, lights, high, fog, indL, indR, maxKmh = 160, fuel, temp, air }) {
   const g = c.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#2e3034'); g.addColorStop(1, '#1d1f22');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -1341,7 +1341,7 @@ function drawHinoPanel(c, W, H, { kmh, rpm, gear, cruise, lights, high, fog, ind
   c.fillStyle = '#9dffbf'; c.font = `bold 28px ${EN_FONT}`; c.fillText(gear, 500, 311);
   // right: big speedometer
   face(650, 12, 360, 336);
-  dial(830, 180, 162, kmh, 140, 20, 10, 'km/h', (k) => String(k));
+  dial(830, 180, 162, kmh, maxKmh > 200 ? maxKmh : 140, maxKmh > 200 ? 50 : 20, 10, 'km/h', (k) => String(k));
 }
 
 // windshield wipers (weather.js): t = -1 … 1 sweeps the arms either side of their parked position, 0 = parked

@@ -260,6 +260,7 @@ export class Police {
   }
 
   _fine(amount, msg) {
+    if (this.off) return;          // ⚡ Unlimited race: no police stops or fines (the cones are still there)
     const p = this.player;
     p.fines += amount;
     p.rating = Math.max(1, p.rating - (amount >= FINE_IGNORE ? 1 : amount >= FINE_SPEED ? 0.3 : 0.15));
@@ -279,7 +280,7 @@ export class Police {
       if (cp.side !== p.side) continue;
       const u = (p.s - cp.s) * cp.dir;
       if (Math.abs(u) > 900) { if (cp.state !== 'idle') { cp.state = 'idle'; cp.decided = false; cp.warned = false; cp.fined = false; cp.coneFined = false; } continue; }
-      if (!cp.decided && u > -900 && u < -480) { cp.decided = true; cp.wave = this.r() < WAVE_P; }
+      if (!cp.decided && u > -900 && u < -480) { cp.decided = true; cp.wave = !this.off && this.r() < WAVE_P; }
       if (!cp.warned && u > -480 && u < -200) {
         cp.warned = true;
         voice.say('helper.police');

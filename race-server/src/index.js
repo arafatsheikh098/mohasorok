@@ -1,11 +1,11 @@
 // Mohasorok race server (Cloudflare Worker + one Durable Object per room).
 //
 // A browser opens  wss://<worker>/room/<CODE>?id=<player id>[&create=1]  and talks JSON:
-//   client → server  hello {name, op, type} · trip {trip} (host) · ready {v} · start (host) · lobby (host)
+//   client → server  hello {name, op, type} · trip {trip} (host) · mode {mode} (host) · ready {v} · start (host) · lobby (host)
 //                    p {…position…} · finish {time, fines, crashes, rating} · ping {c}
 //   server → client  welcome {you, room, players} · players {players, host} · room {room}
 //                    start {room} · p {id, …} · results {results} · pong {c, s} · error {msg}
-// The room keeps only the lobby state (host, trip, phase, start time, results); positions are relayed, not stored.
+// The room keeps only the lobby state (host, trip, mode, phase, start time, results); positions are relayed, not stored.
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_PLAYERS = 8;
@@ -74,7 +74,7 @@ export class RaceRoom extends DurableObject {
     if (others.length >= MAX_PLAYERS) { this.send(server, { t: 'error', code: 'full', msg: `This race is full (${MAX_PLAYERS} players)` }); server.close(4003, 'full'); return new Response(null, { status: 101, webSocket: client }); }
     // the same player again (a dropped connection): the old socket goes
     for (const ws of this.ctx.getWebSockets(id)) if (ws !== server) { try { ws.serializeAttachment({ ...ws.deserializeAttachment(), hello: false }); ws.close(4000, 'replaced'); } catch { /* closed */ } }
-    if (create && !others.length) this.room = { host: id, trip: null, phase: 'lobby', startAt: 0, grid: [], results: {}, made: Date.now() };
+    if (create && !others.length) this.room = { host: id, trip: null, mode: 'normal', phase: 'lobby', startAt: 0, grid: [], results: {}, made: Date.now() };
     server.serializeAttachment({ id, hello: false, joined: Date.now() });
     await this.save();
     await this.ctx.storage.deleteAlarm();
@@ -112,6 +112,12 @@ export class RaceRoom extends DurableObject {
       case 'trip':
         if (!host || room.phase === 'race' || !m.trip?.from || !m.trip?.to) return;
         room.trip = { from: short(m.trip.from, 40), to: short(m.trip.to, 40) };
+        await this.save();
+        this.broadcast({ t: 'room', room });
+        break;
+      case 'mode':      // 'normal' or 'unlimited' (no limiter, no speed limits, light traffic)
+        if (!host || room.phase === 'race') return;
+        room.mode = m.mode === 'unlimited' ? 'unlimited' : 'normal';
         await this.save();
         this.broadcast({ t: 'room', room });
         break;

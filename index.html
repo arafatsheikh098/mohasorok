@@ -361,6 +361,10 @@
   .race-codebar .btn { margin: 0 0 0 auto; padding: 8px 12px; }
   #race-trip { font-size: 15px; margin-bottom: 10px; }
   #race-trip small { color: var(--mut); margin-left: 6px; }
+  #race-mode { margin-bottom: 10px; }
+  #race-mode button:disabled { cursor: default; }
+  #race-mode button:disabled:not(.sel) { opacity: .45; }
+  #race-mode button.unl.sel { border-color: #ffd54f; background: rgba(255,213,79,.14); }
   #race-trip .race-hint, .race-hint { display: block; margin: 4px 0 0; color: var(--mut); font-size: 11px; }
   #race-players { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
   .race-p { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(255,255,255,.03); font-size: 13px; }
@@ -482,6 +486,7 @@
       <div id="race-lobby" style="display:none">
         <div class="race-codebar"><span>Race code</span><b id="race-code-show">-----</b><button class="btn ghost" id="race-copy">📋 Invite friends</button></div>
         <div id="race-trip"></div>
+        <div id="race-mode" class="seg"><button data-mode="normal">🚌 Normal<small>limiter, speed limits, full traffic</small></button><button data-mode="unlimited" class="unl">⚡ Unlimited<small>no limits · 0→100 in 3 s · light traffic</small></button></div>
         <div id="race-players"></div>
         <div class="race-row"><button class="btn" id="race-go">🏁 Start the race</button><button class="btn ghost" id="race-ready">✋ I am ready</button><button class="btn ghost" id="race-leave">Leave</button></div>
         <div id="race-msg2" class="race-msg"></div>

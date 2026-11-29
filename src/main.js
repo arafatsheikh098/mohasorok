@@ -113,6 +113,8 @@ let state = 'loading';
 // racing with friends (src/race.js): the room, and whether this drive is the race (not a solo practice trip)
 const race = new Race(scene);
 let raceUI = null, raceRun = false;
+// ⚡ an Unlimited race (the host's room mode): no limiter, no speed limits or fines, light traffic
+let unlimitedRun = false;
 const raceMe = () => ({ name: localStorage.getItem(SAVE('name')) || 'Driver', op: settings.op.id, opName: settings.op.en, type: settings.type });
 const player = {
   bus: null, phys: null, s: 0, d: 0, hint: -1, len: 12, wid: 2.5, v: 0,
@@ -639,7 +641,7 @@ function voiceLogic(dt) {
   const kmh = Math.abs(player.phys.v) * 3.6;
   // speeding for a few seconds: the helper or a passenger complains
   // (only real overspeed: 100 km/h or more, held for 3 s; the lines have their own long cooldowns)
-  vstate.fast = kmh >= PAX_OVERSPEED ? vstate.fast + dt : Math.max(0, vstate.fast - dt * 2);
+  vstate.fast = kmh >= PAX_OVERSPEED && !unlimitedRun ? vstate.fast + dt : Math.max(0, vstate.fast - dt * 2);
   if (vstate.fast > 3) { vstate.fast = 0; voice.say(Math.random() < 0.5 ? 'helper.slow' : 'pax.slow'); }
   // the helper watches the sides when you signal: right = pulling out to overtake, left = moving back in
   const ad = Math.abs(player.d);
@@ -995,6 +997,7 @@ const AI_MASS = { bus: 15000, truck: 14000, car: 1300, micro: 2000, cng: 450 };
 // of a bigger one, so each device takes what it can carry: a racer with fewer vehicles shows the first ones of the
 // shared traffic, and the vehicles a smaller pool lacks are just not on the road for the others.
 const RACE_TRAFFIC = IS_PHONE || LOW_MEM ? 24 : IS_TOUCH ? 32 : 44;
+const RACE_TRAFFIC_UNL = IS_PHONE || LOW_MEM ? 10 : 14;   // ⚡ Unlimited: light, simple traffic
 const RACE_TRAFFIC_MIN = 14;      // the automatic easing (autoPerf) trims a slow race down to this
 // drop the last vehicles of the pool (and free their meshes and textures)
 function trimTraffic(n) {
@@ -1494,7 +1497,7 @@ function toMenu() {
   const wasDriving = state === 'drive' || state === 'paused';
   if (wasDriving && !(player.arriveT > 0.8)) saveBusPosition();
   state = 'menu';
-  raceRun = false;
+  raceRun = false; unlimitedRun = false;
   raceUI?.board(false);
   $('menu').style.display = 'block';
   hud.show(false);
@@ -1511,6 +1514,9 @@ function toMenu() {
 
 function startDrive(isRace = false) {
   if (isRace !== true) raceRun = false;          // the START button: a practice / solo trip
+  if (!raceRun) unlimitedRun = false;
+  if (police) police.off = unlimitedRun;
+  hud.unlimited = unlimitedRun;
   audio.init();
   music.attach(audio.ctx);
   voice.init(audio.ctx, audio.master, () => audio.muted);
@@ -1523,7 +1529,7 @@ function startDrive(isRace = false) {
   undoPerfSteps(); gfxLabel();       // (a new drive starts at the full chosen level)
   applyQuality();
   // (a race: every racer the same pool, vehicle by vehicle, so they can share one traffic)
-  const want = raceRun ? RACE_TRAFFIC : settings.traffic, opKey = raceRun ? 'race' : OPERATORS.length;
+  const want = raceRun ? (unlimitedRun ? RACE_TRAFFIC_UNL : RACE_TRAFFIC) : settings.traffic, opKey = raceRun ? (unlimitedRun ? 'race-unl' : 'race') : OPERATORS.length;
   if (traffic.list.length !== want || traffic.opCount !== opKey) {
     trimTraffic(0);                 // (free the old vehicles: rebuilding without this filled up a phone's memory)
     traffic = new Traffic(route, scene, want, settings.op.id, audio, facilities.gates, { builtinOnly: raceRun }); traffic.camera = camera;
@@ -1609,7 +1615,7 @@ const PERF_STEPS = [
 let raceT = 0, raceMapT = 0;
 function raceRemainKm() { return tripLeft(); }
 function raceFrame(dt) {
-  if (!race.code) { if (raceRun) raceRun = false; raceUI?.board(false); return; }
+  if (!race.code) { if (raceRun) { raceRun = false; unlimitedRun = false; } raceUI?.board(false); return; }
   const ph = player.phys, sending = raceRun && race.inRace && (state === 'drive' || state === 'paused' || state === 'arrived');
   race.update(dt, { bus: player.bus, phys: ph, remainKm: raceRemainKm(), night: sky.night, camera, send: sending, traffic: state === 'drive' ? traffic : null,
     flags: { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL, indR: player.indR, reverse: ph.gear < 0 } });
@@ -1631,11 +1637,12 @@ function startRace(room) {
   settings.trip = { from: room.trip.from, to: room.trip.to };
   settings.mode = 'trip';
   raceRun = true;
+  unlimitedRun = room.mode === 'unlimited';
   tripMenu?.render();
   changeTrip();
   startDrive(true);
   const s = Math.max(0, Math.round(race.countdown() / 1000));
-  hud.toast(`🏁 Race ${race.code}: <span class="bn">${net.zillas.get(room.trip.from)?.bn} → ${net.zillas.get(room.trip.to)?.bn}</span><br><small>Starts in ${s} s — first bus to stop in the destination terminal wins</small>`, 'good', 5000);
+  hud.toast(`${unlimitedRun ? '⚡ <b>UNLIMITED</b> ' : '🏁 '}Race ${race.code}: <span class="bn">${net.zillas.get(room.trip.from)?.bn} → ${net.zillas.get(room.trip.to)?.bn}</span><br><small>Starts in ${s} s — first bus to stop in the destination terminal wins</small>`, 'good', 5000);
 }
 // the room's route, for everyone but the host (the host's own menu choice is the room's route)
 function applyRoomTrip() {
@@ -1691,6 +1698,7 @@ function frame(now) {
     // two physics substeps for stability
     const raceHold = raceRun && race.countdown() > 0;       // on the grid, waiting for the green light
     for (let k = 0; k < 2; k++) {
+      ph.unlimited = unlimitedRun;
       ph.update(dt / 2, { throttle: player.fuel > 0 && !player.refuelling && !(player.resting > 0) && !raceHold ? input.throttle : 0, brake: input.brake, steer: input.steer, handbrake: input.handbrake || player.refuelling || player.resting > 0 || raceHold });
       constrain(dt / 2);
     }
@@ -1718,7 +1726,7 @@ function frame(now) {
     setBusLights(player.bus, { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL && blink, indR: player.indR && blink, reverse: ph.gear < 0, night });
     beams();
     audio.update({ rpm: ph.rpm, throttle: ph.throttle, speed: Math.abs(ph.v), cabin: rig.mode === 'cabin', braking: ph.brake > 0.1 });
-    aicams.update(dt, aiCamVehicles(true), onAICam);
+    aicams.update(dt, aiCamVehicles(true), unlimitedRun ? undefined : onAICam);   // ⚡ Unlimited: no speed fines
     events(dt);
     rig.update(dt, player.bus, ph, input, player.s);
     player.bus.cabinLed.emissiveIntensity = night ? 1.2 : 0.3;
@@ -1742,7 +1750,7 @@ function frame(now) {
         left: settings.mode !== 'free' && !destTerminal() ? tripLeft() : null, kmPerM: route.totalKm / route.length,
       };
       hud.update(st);
-      if (rig.mode === 'cabin') drawGauges(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: SPEED_LIMIT, odo: route.realKm(player.s), fuel: player.fuel / TANK_LITRES, temp: 0.45 + ph.throttle * 0.1, clock });
+      if (rig.mode === 'cabin') drawGauges(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : 160, odo: route.realKm(player.s), fuel: player.fuel / TANK_LITRES, temp: 0.45 + ph.throttle * 0.1, clock });
     }
   } else if (state === 'menu') {
     // showroom orbit with the bus on the right half of the screen

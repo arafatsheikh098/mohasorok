@@ -111,7 +111,7 @@ export class HUD {
     $('clock').textContent = st.clock;
     $('cam-label').textContent = st.camLabel;
     $('speed-big').textContent = Math.round(st.kmh);
-    $('speed-big').classList.toggle('over', st.kmh > SPEED_LIMIT + 3);
+    $('speed-big').classList.toggle('over', !this.unlimited && st.kmh > SPEED_LIMIT + 3);
     $('gear').textContent = st.gear;
     $('ind-l').classList.toggle('on', st.indL && st.blink);
     $('ind-r').classList.toggle('on', st.indR && st.blink);
@@ -272,7 +272,8 @@ export class HUD {
       g.fillStyle = '#9aa6b0'; g.font = `600 10px ${EN_FONT}`;
       g.fillText(label, cx, cy + R * 0.5);
     };
-    dial(78, 80, 66, st.kmh, 160, 20, 'km/h', SPEED_LIMIT);
+    if (this.unlimited) dial(78, 80, 66, st.kmh, 400, 50, 'km/h', 0);      // ⚡ Unlimited race: no limit mark
+    else dial(78, 80, 66, st.kmh, 160, 20, 'km/h', SPEED_LIMIT);
     dial(222, 80, 66, st.rpm, 3000, 500, 'x1000 rpm', 2300);
   }
 
