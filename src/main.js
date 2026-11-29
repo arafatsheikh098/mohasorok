@@ -1235,7 +1235,7 @@ bigmap.onClose = () => closeMap();
 // phones: tap the minimap for the full map
 document.getElementById('gpsbox')?.addEventListener('pointerdown', (e) => { if (state === 'drive') { e.preventDefault(); openMap(); } });
 // minimap zoom: the + / − buttons on it (and the + / − keys), kept between visits
-const MAP_ZOOMS = [0.35, 0.5, 0.7, 1, 1.4, 2, 2.8];
+const MAP_ZOOMS = [0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8];
 let mapZoomK = MAP_ZOOMS.indexOf(+localStorage.getItem(SAVE('mapZoom')));
 if (mapZoomK < 0) mapZoomK = MAP_ZOOMS.indexOf(1);
 HUD.zoom = MAP_ZOOMS[mapZoomK];

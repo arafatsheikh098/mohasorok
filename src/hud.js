@@ -168,7 +168,9 @@ export class HUD {
       r.pts.forEach(([x, z], i) => { const [a, b] = T(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); });
       g.stroke();
     }
-    const i0 = Math.max(0, Math.floor(st.s / 10) - 120), i1 = Math.min(this.pts.length, Math.floor(st.s / 10) + 260);
+    // (the trip's line: as far as the map shows, which is farther when zoomed out)
+    const fit = Math.ceil(Math.hypot(W / 2, cy) / scale / 10) + 10;
+    const i0 = Math.max(0, Math.floor(st.s / 10) - Math.max(120, fit)), i1 = Math.min(this.pts.length, Math.floor(st.s / 10) + Math.max(260, fit));
     const pi = Math.floor(st.s / 10);
     g.lineJoin = 'round';
     // road base
