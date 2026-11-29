@@ -4,7 +4,7 @@ import '@fontsource/noto-sans-bengali/400.css';
 import '@fontsource/noto-sans-bengali/700.css';
 import { TouchControls, IS_TOUCH, IS_PHONE } from './touch.js';
 import { Route } from './route.js';
-import { ROAD, CHUNK, VIEW_CHUNKS, QUALITY, SPEED_LIMIT, TOLL_FEE, DIESEL_PRICE, TANK_LITRES, START_FUEL, BUS_KM_PER_LITRE, REAL_ROUTE_KM } from './config.js';
+import { ROAD, CHUNK, VIEW_CHUNKS, QUALITY, SPEED_LIMIT, PAX_OVERSPEED, TOLL_FEE, DIESEL_PRICE, TANK_LITRES, START_FUEL, BUS_KM_PER_LITRE, REAL_ROUTE_KM } from './config.js';
 import { initFacilities } from './world/facilities.js';
 import { Network } from './net.js';
 import { Stream, disposeTree } from './world/stream.js';
@@ -639,7 +639,7 @@ function voiceLogic(dt) {
   const kmh = Math.abs(player.phys.v) * 3.6;
   // speeding for a few seconds: the helper or a passenger complains
   // (only real overspeed: 100 km/h or more, held for 3 s; the lines have their own long cooldowns)
-  vstate.fast = kmh >= 100 ? vstate.fast + dt : Math.max(0, vstate.fast - dt * 2);
+  vstate.fast = kmh >= PAX_OVERSPEED ? vstate.fast + dt : Math.max(0, vstate.fast - dt * 2);
   if (vstate.fast > 3) { vstate.fast = 0; voice.say(Math.random() < 0.5 ? 'helper.slow' : 'pax.slow'); }
   // the helper watches the sides when you signal: right = pulling out to overtake, left = moving back in
   const ad = Math.abs(player.d);

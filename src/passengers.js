@@ -2,7 +2,7 @@
 // (BUS_STOPS pickup), and get down only at the drop points after Cumilla and at the destination terminal,
 // through the front-left door (G). Fares by distance, stop requests, missed stops, counters that fill up again.
 import * as THREE from 'three';
-import { ROAD, FARE_PER_KM, AC_FARE_FACTOR, MIN_FARE, REAL_ROUTE_KM, COUNTER_REFILL, SPEED_LIMIT } from './config.js';
+import { ROAD, FARE_PER_KM, AC_FARE_FACTOR, MIN_FARE, REAL_ROUTE_KM, COUNTER_REFILL, SPEED_LIMIT, PAX_OVERSPEED } from './config.js';
 import { setBusDoor } from './busModel.js';
 import { makeCanvas, canvasTexture, concreteTexture, BN_FONT, EN_FONT } from './textures.js';
 import { ribbon } from './world/road.js';
@@ -20,7 +20,7 @@ const MOOD = {
   start: 80,
   jolt: 4, hardJolt: 8,          // sharp cornering (|latAcc| > 3.4 / 5 m/s²) or hard braking (lonAcc < -5.5 / -7.5)
   crash: 15,                     // each crash (player.crashes goes up)
-  speeding: 1.5,                 // per second above SPEED_LIMIT + 10 km/h
+  speeding: 1.5,                 // per second at PAX_OVERSPEED (100 km/h) or more
   tired: 0.3,                    // per second once 3 game-hours pass without a rest-stop break
   wait: 0.6, waitAfter: 45,      // per second once the bus has stood still 45 s outside a stop/rest/terminal
   heat: 0.15,                    // per second in a non-AC bus, 11:00–16:00, crawling below 15 km/h
@@ -684,7 +684,7 @@ export class Passengers {
     }
     if ((p.crashes || 0) > m.crashes) { d -= MOOD.crash * ((p.crashes || 0) - m.crashes); m.crashes = p.crashes || 0; }
     if ((p.breaks || 0) > m.breaks) { d += MOOD.rest; m.breaks = p.breaks || 0; if (n) setTimeout(() => voice.say('pax.happy'), 3500); }
-    if (kmh > SPEED_LIMIT + 10) d -= MOOD.speeding * dt;
+    if (kmh >= PAX_OVERSPEED) d -= MOOD.speeding * dt;
     if ((p.sinceBreak || 0) > 180 && !(p.resting > 0)) d -= MOOD.tired * dt;
     // standing still where nothing is happening
     const busy = this.stop || this.door || p.resting > 0 || p.refuelling || p.inTerminal || this._counterAt() || this.route.restAt?.(p.s, p.d);

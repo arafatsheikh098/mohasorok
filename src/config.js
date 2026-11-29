@@ -10,6 +10,7 @@ export const AI_TEX = LOW_MEM ? 0.25 : 0.4;
 export const MAP_SCALE = 1 / 12;        // ETS2-style compressed distances
 export const REAL_ROUTE_KM = 245;       // shown to the player (Sayedabad → A.K. Khan)
 export const SPEED_LIMIT = 80;          // km/h, highway limit for buses
+export const PAX_OVERSPEED = 100;       // km/h: passengers only lose mood and shout at or above this
 
 // size: town length in metres of game road (0 = no town, just a marker)
 export const WAYPOINTS = [
