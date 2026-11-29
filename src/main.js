@@ -1234,6 +1234,24 @@ const bigmap = new BigMap();
 bigmap.onClose = () => closeMap();
 // phones: tap the minimap for the full map
 document.getElementById('gpsbox')?.addEventListener('pointerdown', (e) => { if (state === 'drive') { e.preventDefault(); openMap(); } });
+// minimap zoom: the + / − buttons on it (and the + / − keys), kept between visits
+const MAP_ZOOMS = [0.35, 0.5, 0.7, 1, 1.4, 2, 2.8];
+let mapZoomK = MAP_ZOOMS.indexOf(+localStorage.getItem(SAVE('mapZoom')));
+if (mapZoomK < 0) mapZoomK = MAP_ZOOMS.indexOf(1);
+HUD.zoom = MAP_ZOOMS[mapZoomK];
+function zoomMap(dk) {
+  mapZoomK = THREE.MathUtils.clamp(mapZoomK + dk, 0, MAP_ZOOMS.length - 1);
+  HUD.zoom = MAP_ZOOMS[mapZoomK];
+  try { localStorage.setItem(SAVE('mapZoom'), String(HUD.zoom)); } catch { /* private mode */ }
+  $('gps-in').disabled = mapZoomK === MAP_ZOOMS.length - 1;
+  $('gps-out').disabled = mapZoomK === 0;
+}
+for (const [id, dk] of [['gps-in', 1], ['gps-out', -1]]) {
+  // (not the tap that opens the full map)
+  $(id).addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); zoomMap(dk); });
+  $(id).addEventListener('click', (e) => e.stopPropagation());
+}
+zoomMap(0);
 let mapPaused = false;
 function mapCtx() {
   const ph = player.phys, nm = (p, k) => p[k].split(' (')[0];
@@ -1331,6 +1349,8 @@ function handleKeys() {
     }
     if (!moved) hud.toast(onBus() ? 'Bus reset to the road' : 'Back on the road');
   }
+  if (input.hit('Equal') || input.hit('NumpadAdd')) zoomMap(1);            // minimap zoom in / out
+  if (input.hit('Minus') || input.hit('NumpadSubtract')) zoomMap(-1);
   if (input.hit('KeyH')) traffic.nudge(player);
   if (input.hit('F1')) { const h = $('help'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; }
 }

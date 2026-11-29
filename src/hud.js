@@ -6,6 +6,8 @@ import { taka, fmtDuration } from './career.js';
 const $ = (id) => document.getElementById(id);
 
 export class HUD {
+  static zoom = 1;      // the minimap's zoom (src/main.js: the + / − buttons)
+
   constructor(route, water) {
     this.gps = $('gps');
     this.gx = this.gps.getContext('2d');
@@ -129,7 +131,8 @@ export class HUD {
   drawGPS(st) {
     const c = this.gps, g = this.gx;
     const W = c.width, H = c.height;
-    const scale = 0.32 + Math.min(0.3, 6 / Math.max(6, st.kmh)) * 0.6; // zoom out at speed
+    // zoom out at speed, times the player's own zoom (the + / − buttons on the map)
+    const scale = (0.32 + Math.min(0.3, 6 / Math.max(6, st.kmh)) * 0.6) * HUD.zoom;
     const cx = W / 2, cy = H * 0.68;
     const cos = Math.cos(st.yaw), sin = Math.sin(st.yaw);
     // world -> screen, heading up

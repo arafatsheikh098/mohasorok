@@ -150,6 +150,12 @@
   #cam-label { color: var(--mut); font-weight: 600; }
   #gpsbox { position: absolute; right: 18px; bottom: 18px; width: 320px; overflow: hidden; pointer-events: auto; cursor: pointer; }
   #gps { display: block; width: 320px; height: 220px; }
+  /* minimap zoom: + / − in its top-right corner */
+  #gps-zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  #gps-zoom button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(10,14,20,.78); color: #fff; font-size: 18px; font-weight: 800; line-height: 1; padding: 0; cursor: pointer; touch-action: manipulation; }
+  #gps-zoom button:hover { background: rgba(40,52,66,.9); }
+  #gps-zoom button:active { transform: scale(.92); }
+  #gps-zoom button:disabled { opacity: .35; cursor: default; }
   #gpsbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); }
   #trip-next { font-size: 13px; color: var(--txt); }
   #trip-next .bn { font-weight: 700; }
@@ -274,6 +280,7 @@
     #speedbox #speed-big { font-size: 28px; }
     #speedbox #gear { font-size: 15px; margin-top: 0; }
     #gpsbox { width: 170px; right: 108px; bottom: auto; top: 54px; }
+    #gps-zoom button { width: 26px; height: 26px; font-size: 16px; }
     #gps { width: 170px; height: 86px; }
     #gpsbar { padding: 4px 8px; font-size: 11px; }
     #gpsbar .limit { width: 26px; height: 26px; border-width: 3px; font-size: 10px; }
@@ -315,6 +322,8 @@
     #place { pointer-events: auto; transform: translateX(-50%) scale(.6); }
     #speedbox { transform: scale(.62); transform-origin: top left; left: max(12px, env(safe-area-inset-left)); right: auto; top: 6px; bottom: auto; min-width: 110px; }
     #gpsbox { width: 128px; right: max(8px, env(safe-area-inset-right)); top: 46px; opacity: .92; }
+    #gps-zoom { right: 4px; top: 4px; gap: 4px; }
+    #gps-zoom button { width: 24px; height: 24px; font-size: 15px; border-radius: 6px; }
     #gps { width: 128px; height: 64px; }
     #gpsbar { padding: 3px 6px; font-size: 10px; }
     #trip-next { font-size: 10px; }
@@ -611,6 +620,7 @@
   </div>
   <div id="gpsbox" class="card">
     <canvas id="gps" width="320" height="220"></canvas>
+    <div id="gps-zoom"><button id="gps-in" title="Zoom in (+)">+</button><button id="gps-out" title="Zoom out (−)">−</button></div>
     <div id="gpsbar"><div id="trip-next"></div><div class="limit">80</div></div>
   </div>
 </div>
