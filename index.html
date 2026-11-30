@@ -441,6 +441,18 @@
   #race-board .rb-r b { font-variant-numeric: tabular-nums; }
   #race-board .rb-r.me span { color: var(--acc); font-weight: 800; }
   #race-board .rb-r.gone { opacity: .45; }
+  /* race checkpoints: the last zilla passed and the damage meter (at ৳30,000 the bus goes back to it) */
+  #race-board .rb-cp { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+  #race-board .rb-cp div { display: flex; justify-content: space-between; gap: 8px; }
+  #race-board .rb-cp span { color: var(--txt); }
+  #race-board .rb-cp .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); margin-top: 4px; overflow: hidden; }
+  #race-board .rb-cp .bar i { display: block; height: 100%; background: #6fdc8c; }
+  #race-board .rb-cp .bar i.mid { background: #ffc857; } #race-board .rb-cp .bar i.high { background: #ff6b5e; }
+  /* off the road in a race: 15 s to get back on, or back to the last checkpoint */
+  #cp-warn { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); z-index: 24; display: none; text-align: center; padding: 10px 22px 12px; pointer-events: none; border-color: #ff6b5e; }
+  #cp-warn b { display: block; font-size: 56px; font-weight: 900; line-height: 1.05; color: #ff6b5e; font-variant-numeric: tabular-nums; }
+  #cp-warn small { display: block; font-size: 14px; color: var(--txt); }
+  #cp-warn small.sub { color: var(--mut); font-size: 12px; margin-top: 2px; }
   #race-results { display: none; margin: 0 0 16px; text-align: left; }
   #race-results .rr-me { font-size: 18px; text-align: center; margin-bottom: 10px; }
   #race-results .rr-me b { color: var(--acc); }
@@ -632,6 +644,7 @@
   <div id="toasts"></div>
   <div id="race-board" class="card"></div>
   <div id="ghost-gap" class="card"></div>
+  <div id="cp-warn" class="card"></div>
   <div id="help" class="card">
     <kbd>W</kbd> throttle · <kbd>S</kbd> brake/reverse<br><kbd>A</kbd> <kbd>D</kbd> steer · <kbd>Space</kbd> handbrake<br>
     <kbd>H</kbd> horn (traffic ahead moves over)<br><kbd>Q</kbd> <kbd>E</kbd> indicators · <kbd>L</kbd> lights<br><kbd>U</kbd> high beam · <kbd>J</kbd> fog lights<br>

@@ -617,6 +617,75 @@ function resetToRightRoad() {
   player.backT = 0;
   return true;
 }
+// ---------- race checkpoints ----------
+// In a race (not a convoy) every zilla town on the way is a checkpoint, and the start terminal is the first one.
+// Damage from crashes (traffic, racers, walls) adds up: at ৳30,000 the bus is towed back to the last checkpoint
+// passed and repaired. Driving off the road (the fields) for 15 s in a row does the same; a countdown shows.
+const CP_DAMAGE = 30000, CP_OFFROAD = 15;
+const cp = { at: null, dmg: 0, off: 0, prevS: 0, shown: -1 };
+const cpOn = () => raceRun && !convoyRun && race.racing && race.countdown() <= 0;
+function cpReset() { Object.assign(cp, { at: null, dmg: 0, off: 0, prevS: player.s, shown: -1 }); cpWarn(0); }
+function addDamage(dmg) {
+  player.fines += dmg;
+  if (cpOn()) cp.dmg += dmg;
+}
+// the zilla towns on this trip (their own place, not the terminal), once each
+const cpPlace = (p) => p.zilla && p.node && p.kind !== 'terminal' && p.kind !== 'roadside';
+const cpName = () => cp.at ? cp.at.bn : (net.zillas.get(settings.trip.from)?.bn || 'Start');
+function cpFrame(dt) {
+  if (!cpOn()) { if (cp.off) { cp.off = 0; cpWarn(0); } cp.prevS = player.s; return; }
+  // a zilla passed (going towards the destination, not jumped to by a reset)
+  if (player.side < 0 && player.s > cp.prevS && player.s - cp.prevS < 200) {
+    for (const p of route.places) {
+      if (!cpPlace(p) || p.s <= cp.prevS || p.s > player.s || p.node === cp.at?.node) continue;
+      cp.at = { node: p.node, zilla: p.zilla, en: p.en.split(' (')[0], bn: p.bn.split(' (')[0], path: route.path.map((x) => ({ ...x })), rerouted: !!route.rerouted };
+      hud.toast(`🚩 Checkpoint <b class="bn">${cp.at.bn}</b><br><small>A bad crash or 15 s off the road brings you back here</small>`, 'good', 3200);
+    }
+  }
+  cp.prevS = player.s;
+  // off the road: 15 s to get back on (the count starts again once all four wheels are on the road)
+  cp.off = player.offRoad ? cp.off + dt : 0;
+  cpWarn(cp.off > 0.4 ? CP_OFFROAD - cp.off : 0);
+  if (cp.off >= CP_OFFROAD) return cpBack(`🌾 15 s off the road`);
+  if (cp.dmg >= CP_DAMAGE) return cpBack(`💥 Damage ৳${cp.dmg.toLocaleString('en-IN')}`);
+}
+function cpWarn(left) {
+  const el = $('cp-warn'), n = left > 0 ? Math.ceil(left) : 0;
+  if (n === cp.shown) return;
+  cp.shown = n;
+  el.style.display = n ? 'block' : 'none';
+  if (n) el.innerHTML = `<small>🌾 Off the road — get back on!</small><b>${n}</b><small class="sub">or back to the <span class="bn">${cpName()}</span> checkpoint</small>`;
+}
+// towed back to the last checkpoint: just past its junction, left lane, facing the destination, stopped
+function cpBack(why) {
+  const at = cp.at;
+  let s = null, d;
+  if (at) {
+    let p = route.places.find((x) => x.node === at.node && cpPlace(x));
+    // (the trip has been rebuilt since, on a wrong road: back onto the roads it was passed on)
+    if (!p && at.path) { reroute(at.path, 0, null); p = route.places.find((x) => x.node === at.node && cpPlace(x)); }
+    if (p) {
+      const j = route.junctions.find((x) => x.node === at.node);
+      s = Math.min(route.length - 60, j ? (j.ic ? j.ic.s1 + 30 : j.s + j.R + 30) : p.s + 40);
+      d = route.prof(s).laneCenters[0];
+    }
+  }
+  if (s == null) {                                  // no zilla passed yet: back to your place on the starting grid
+    if (route.rerouted) reroute(tripPath(), 0, null);
+    [s, d] = startPoint();
+  }
+  stream.buildNow(s, 1);
+  resetPlayer(s, d);
+  netRoads.buildNow(player.phys.pos.x, player.phys.pos.z);
+  traffic.rebase(0, s);
+  Object.assign(player, { backT: 0, crashCool: 2, inTerminal: route.terminalAt(player.s, player.d) });
+  cp.dmg = 0; cp.off = 0; cp.prevS = player.s;
+  cpWarn(0);
+  rig.shake = 0;
+  hud.toast(`${why} — towed back to the <b class="bn">${cpName()}</b> checkpoint<br><small>The bus is repaired. Go!</small>`, 'bad', 4500);
+}
+const cpInfo = () => (raceRun && !convoyRun && race.racing ? { name: cpName(), dmg: cp.dmg, limit: CP_DAMAGE } : null);
+
 // free drive: keep the road going ahead of the bus
 function extendFree() {
   if (player.s < route.length - 3500 || player.side > 0) return;
@@ -635,6 +704,7 @@ function restartTrip() {
     fuel: tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
+  cpReset();
   traffic.init(player.s);
   setTime(settings.time);                       // clock back to the chosen start time
   Object.assign(player, { sinceBreak: 0, breaks: 0, breakWarned: false, resting: 0, restPrompt: false, termHint: false, arriveT: 0, inTerminal: route.terminalAt(player.s, player.d) });
@@ -699,7 +769,7 @@ function wallHit(impact, msg) {
   if (impact > 5.5) {
     const dmg = Math.round(Math.min(30000, impact * 3.6 * 250) / 100) * 100;
     player.crashes++;
-    player.fines += dmg;
+    addDamage(dmg);
     hud.toast(`${msg} Damage ৳ ${dmg.toLocaleString('en-IN')}`, 'bad');
     crashVoice();
   } else hud.toast(msg, 'bad');
@@ -1153,7 +1223,7 @@ function handleCrashes(crashes) {
       ph.v *= 0.3; v.v = 0;
       if (player.crashCool <= 0 && kmh > 8) {
         const dmg = Math.round(Math.min(25000, 300 * kmh) / 100) * 100;
-        player.crashes++; player.crashCool = 1.5; player.fines += dmg;
+        player.crashes++; player.crashCool = 1.5; addDamage(dmg);
         player.rating = Math.max(1, player.rating - Math.min(1.2, kmh / 40));
         audio.crash(kmh / 3.6); rig.shake = Math.min(1, kmh / 30);
         hud.toast(`Collision with a ${KIND_NAME[v.K.kind]} at ${Math.round(kmh)} km/h! Damage ৳ ${dmg.toLocaleString('en-IN')}`, 'bad');
@@ -1193,7 +1263,7 @@ function handleCrashes(crashes) {
       player.crashes++;
       player.crashCool = 1.5;
       player.rating = Math.max(1, player.rating - Math.min(1.2, kmh / 40));
-      player.fines += dmg;
+      addDamage(dmg);
       audio.crash(closing);
       rig.shake = Math.min(1, closing / 8);
       hud.toast(`Collision with ${v.label || `a ${KIND_NAME[v.K.kind]}`} at ${Math.round(kmh)} km/h! Damage ৳ ${dmg.toLocaleString('en-IN')}`, 'bad');
@@ -1869,7 +1939,7 @@ function raceFrame(dt) {
     onGo: () => { player.elapsed = 0; player.driven = 0; },
   });
   raceT -= dt;
-  if (raceT <= 0) { raceT = 0.5; raceUI.board(raceRun && race.inRace && state !== 'menu', raceRemainKm()); }
+  if (raceT <= 0) { raceT = 0.5; raceUI.board(raceRun && race.inRace && state !== 'menu', raceRemainKm(), cpInfo()); }
   // the big map pauses your bus, but your friends keep driving: keep their dots moving
   raceMapT -= dt;
   if (bigmap.isOpen && race.inRace && raceMapT <= 0) { raceMapT = 0.5; bigmap.update(mapCtx()); }
@@ -1935,6 +2005,7 @@ function frame(now) {
   const night = sky.night;
   const ph = player.phys;
 
+  if (state !== 'drive') cpWarn(0);             // (the off-road countdown only shows while driving)
   if (state === 'drive') {
     player.elapsed += dt;
     // odometer, in real km (each road counts its own real length, like the route's km)
@@ -1981,6 +2052,7 @@ function frame(now) {
     audio.update({ rpm: ph.rpm, throttle: ph.throttle, speed: Math.abs(ph.v), cabin: rig.mode === 'cabin', braking: ph.brake > 0.1 });
     aicams.update(dt, aiCamVehicles(true), unlimitedRun ? undefined : onAICam);   // ⚡ Unlimited: no speed fines
     events(dt);
+    if (state === 'drive') cpFrame(dt);
     rig.update(dt, player.bus, ph, input, player.s);
     player.bus.cabinLed.emissiveIntensity = night ? 1.2 : 0.3;
     player.bus.dashLight.intensity = night && rig.mode === 'cabin' ? 0.8 : 0;
@@ -2102,7 +2174,7 @@ async function boot() {
   renderRouteBoard();
   requestAnimationFrame(frame);
   console.info(`[mohasorok] route ${(route.length / 1000).toFixed(1)} km game, ${route.places.length} places, ${route.bridges.length} bridges`);
-  window.__game = { get route() { return route; }, player, tripLeft, reroute, race, ghostCar, get state() { return state; }, get traffic() { return traffic; }, scene, renderer, settings, toBn, setTime,
+  window.__game = { get route() { return route; }, player, cp, tripLeft, reroute, race, ghostCar, get state() { return state; }, get traffic() { return traffic; }, scene, renderer, settings, toBn, setTime,
     teleport(s, d = ROAD.laneCenters[0]) { resetPlayer(s, d); stream.buildNow(s, d < 0 ? 1 : -1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); traffic.init(s); }, get stream() { return stream; }, get netRoads() { return netRoads; }, get net() { return net; }, get facilities() { return facilities; }, get mirrors() { return mirrors; }, get rig() { return rig; }, get aicams() { return aicams; }, get passengers() { return passengers; },
     // debug: which meshes are under screen pixel (px, py)
     pick(px, py) {

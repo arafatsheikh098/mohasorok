@@ -23,6 +23,7 @@ Race your friends from one terminal to another, each on their own phone or PC. I
 - **The same traffic for everyone:** while you're within about 1 km of each other, every truck, car and bus is in the same place on all your screens. The traffic reacts to every racer's bus.
 - Live standings show while you drive, and the arrival card shows the results with times and fines.
 - Took a wrong turn? "Remaining" counts the real way back, and turning round routes you back to the destination.
+- **🚩 Checkpoints:** every zilla town on the race route is a checkpoint (the start terminal is the first). Crash damage adds up on the board: at **৳30,000** your bus is towed back to the last checkpoint you passed and repaired. Drive off the road for **15 seconds** in a row (a countdown shows) and you go back there too. Convoys have no checkpoints.
 - **🚌🚌 Convoy mode:** the host picks **Convoy** instead of Normal or Unlimited. Everyone leaves the same terminal and drives the route together, with passengers, fares and rest stops like a normal trip, and nobody wins. The board shows how far each friend is ahead of you or behind, and the arrival card lists who is in.
 
 ## 🏆 Leaderboard and 👻 ghost bus (v2)

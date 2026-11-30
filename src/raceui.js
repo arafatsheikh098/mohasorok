@@ -189,7 +189,8 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
   }
 
   // ---------- standings while driving ----------
-  function board(show, myKm) {
+  // cp: the race checkpoint line ({ name, dmg, limit }), or null (a convoy has none)
+  function board(show, myKm, cp = null) {
     const el = $('race-board');
     el.style.display = show ? 'block' : 'none';
     if (!show) return;
@@ -204,7 +205,14 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     el.innerHTML = `<div class="rb-h"><span>${cv ? '🚌🚌 Convoy' : race.unlimited ? '⚡ Race' : '🏁 Race'} ${race.code}</span><b>${t}</b></div>` + rows.map((r, k) => {
       const right = r.res ? `${cv ? '✓' : '🏁'} ${fmtRace(r.res.time)}` : r.gone ? 'left' : r.km == null ? '…' : cv ? gap(r) : `${r.km.toFixed(r.km < 10 ? 1 : 0)} km`;
       return `<div class="rb-r${r.me ? ' me' : ''}${r.gone ? ' gone' : ''}"><em>${cv ? '' : k + 1}</em><i style="background:${r.color}"></i><span>${esc(r.name)}</span><b>${right}</b></div>`;
-    }).join('');
+    }).join('') + (cp ? cpHTML(cp) : '');
+  }
+
+  function cpHTML({ name, dmg, limit }) {
+    const f = Math.min(1, dmg / limit), tk = (n) => `৳${Math.round(n).toLocaleString('en-IN')}`;
+    return `<div class="rb-cp"><div>🚩 Checkpoint <span>${esc(name)}</span></div>`
+      + `<div>💥 Damage <span>${tk(dmg)} / ${tk(limit)}</span></div>`
+      + `<div class="bar"><i class="${f > 0.75 ? 'high' : f > 0.4 ? 'mid' : ''}" style="width:${(f * 100).toFixed(0)}%"></i></div></div>`;
   }
 
   // ---------- results (arrival card + menu lobby) ----------
