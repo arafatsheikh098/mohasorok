@@ -6,7 +6,7 @@ Drive a Hino AK1J and other Bangladeshi intercity buses on the highways of Bangl
 
 | Version | What it is | Link |
 |---|---|---|
-| **v2** (latest) | **All of Bangladesh:** trips between any of the 64 zillas, turns at any junction, ferries, Explore mode and **👥 Race with friends** | **https://arafatsheikh098.github.io/mohasorok/v2/** |
+| **v2** (latest) | **All of Bangladesh:** trips between any of the 64 zillas, turns at any junction, ferries, Explore mode and **👥 Race with friends**, convoys, a leaderboard and ghost runs | **https://arafatsheikh098.github.io/mohasorok/v2/** |
 | **v1** (classic) | The original **Dhaka ⇄ Chattogram N1** game, kept as it was | https://arafatsheikh098.github.io/mohasorok/ |
 
 The two versions keep separate saves, so playing v2 never changes your v1 progress. Your songs and imported skins are shared between them.
@@ -23,6 +23,11 @@ Race your friends from one terminal to another, each on their own phone or PC. I
 - **The same traffic for everyone:** while you're within about 1 km of each other, every truck, car and bus is in the same place on all your screens. The traffic reacts to every racer's bus.
 - Live standings show while you drive, and the arrival card shows the results with times and fines.
 - Took a wrong turn? "Remaining" counts the real way back, and turning round routes you back to the destination.
+- **🚌🚌 Convoy mode:** the host picks **Convoy** instead of Normal or Unlimited. Everyone leaves the same terminal and drives the route together, with passengers, fares and rest stops like a normal trip, and nobody wins. The board shows how far each friend is ahead of you or behind, and the arrival card lists who is in.
+
+## 🏆 Leaderboard and 👻 ghost bus (v2)
+- **Global leaderboard:** every trip that starts at the origin terminal posts your time for that route (the first time, the arrival card asks for your name). Times are kept per route and per class: 🚌 bus with passengers, 🏁 bus race (no passengers), 🚗 your own car, SUV or bike. Only your best time per route counts. The top times for the chosen route show in the menu. ⚡ Unlimited races don't count.
+- **Ghost bus:** your best solo run on a route is saved in your browser. Next time you drive that route, it drives with you as a see-through bus, and a small box shows how many seconds you are ahead of it or behind. Turn it off under the route's top times in the menu.
 
 ## Features (v2)
 - **The whole country:** all 64 zilla towns (plus Teknaf, Benapole and Kuakata) on the national and regional highways N1–N8 and more, compressed 1:12, with real kilometres shown.
@@ -96,7 +101,8 @@ npm run build    # static site in dist/
 - `src/operators.js`: operators and liveries
 - `src/busModel.js`: bus bodies and cabs
 - `src/config.js`: lane profiles, toll fee, diesel price
-- `src/race.js`, `src/raceui.js`: Race with friends (network and menu/HUD); `race-server/`: the relay
+- `src/race.js`, `src/raceui.js`: Race with friends and convoys (network and menu/HUD); `race-server/`: the relay and the leaderboard
+- `src/leaderboard.js`: the global leaderboard; `src/ghostcar.js`: recording and replaying your best run
 - `src/data/interchanges.js`, `src/world/interchange.js`: real interchanges (Bhanga)
 - `src/physics.js`: driving feel
 - `src/world/`: road, junctions, ferries, scenery, toll plazas, fuel stations, terminals, footbridges

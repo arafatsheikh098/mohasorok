@@ -1,4 +1,4 @@
-# Mohasorok race server: one Durable Object per race room (Cloudflare free plan).
+# Mohasorok race server: one Durable Object per race room, and one for the leaderboard (Cloudflare free plan).
 # Local test:  npm run dev     (no account needed)
 # Go live:     npx wrangler login, then npm run deploy
 name = "mohasorok-race"
@@ -13,6 +13,14 @@ ALLOWED_HOSTS = "arafatsheikh098.github.io,localhost,127.0.0.1"
 name = "ROOMS"
 class_name = "RaceRoom"
 
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Leaderboard"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RaceRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Leaderboard"]

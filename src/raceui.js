@@ -147,20 +147,23 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     const phase = race.room?.phase;
     // race mode: the host picks, everyone sees it (no picking mid-race)
     for (const b of $('race-mode').querySelectorAll('button')) {
-      b.classList.toggle('sel', (race.unlimited ? 'unlimited' : 'normal') === b.dataset.mode);
+      b.classList.toggle('sel', race.mode === b.dataset.mode);
       b.disabled = !race.isHost || phase === 'race';
     }
+    const cv = race.convoy;
     const rows = race.players.map((p) => {
       const res = race.results[p.id];
       const state = phase === 'race' || phase === 'done'
-        ? (res ? `🏁 ${fmtRace(res.time)}` : race.room.grid?.includes(p.id) ? '🚌 racing' : 'watching')
+        ? (res ? `${cv ? '✓ arrived' : '🏁'} ${fmtRace(res.time)}` : race.room.grid?.includes(p.id) ? (cv ? '🚌 driving' : '🚌 racing') : 'watching')
         : p.ready || p.id === race.host ? '✓ ready' : 'not ready';
       return `<div class="race-p${p.id === race.you ? ' me' : ''}"><i style="background:${race.color(p.id)}"></i><b>${esc(p.name)}${p.id === race.you ? ' (you)' : ''}</b>${p.id === race.host ? ' 👑' : ''}<small>${esc(p.opName || p.op)} · ${esc(p.type)}</small><span>${state}</span></div>`;
     }).join('');
     $('race-players').innerHTML = rows || '<small class="race-hint">Connecting…</small>';
     $('race-go').style.display = race.isHost ? '' : 'none';
     $('race-go').disabled = !trip;
-    $('race-go').textContent = phase === 'race' ? '🔁 Restart the race' : phase === 'done' ? '🏁 Race again' : '🏁 Start the race';
+    $('race-go').textContent = cv
+      ? (phase === 'race' ? '🔁 Restart the convoy' : phase === 'done' ? '🚌 Drive together again' : '🚌 Start the convoy')
+      : phase === 'race' ? '🔁 Restart the race' : phase === 'done' ? '🏁 Race again' : '🏁 Start the race';
     $('race-ready').style.display = race.isHost || phase === 'race' ? 'none' : '';
     const meP = race.players.find((p) => p.id === race.you);
     ready = !!meP?.ready;
@@ -180,7 +183,7 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     const go = n === 0;
     if (go) onGo?.();
     lastN = n;
-    el.innerHTML = go ? '<b class="go">GO!</b><small class="bn">চলো!</small>' : n > 3 ? `<b class="wait">${n}</b><small>Get ready · race starts</small>` : `<b>${n}</b>`;
+    el.innerHTML = go ? '<b class="go">GO!</b><small class="bn">চলো!</small>' : n > 3 ? `<b class="wait">${n}</b><small>Get ready · ${race.convoy ? 'the convoy leaves' : 'race starts'}</small>` : `<b>${n}</b>`;
     el.classList.toggle('go', go);
     if (n <= 3) onBeep?.(go);
   }
@@ -190,11 +193,17 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     const el = $('race-board');
     el.style.display = show ? 'block' : 'none';
     if (!show) return;
-    const rows = race.standings(myKm);
+    const rows = race.standings(myKm), cv = race.convoy;
     const t = race.countdown() > 0 ? 'starting…' : fmtRace(race.raceTime());
-    el.innerHTML = `<div class="rb-h"><span>${race.unlimited ? '⚡' : '🏁'} Race ${race.code}</span><b>${t}</b></div>` + rows.map((r, k) => {
-      const right = r.res ? `🏁 ${fmtRace(r.res.time)}` : r.gone ? 'left' : r.km == null ? '…' : `${r.km.toFixed(r.km < 10 ? 1 : 0)} km`;
-      return `<div class="rb-r${r.me ? ' me' : ''}${r.gone ? ' gone' : ''}"><em>${k + 1}</em><i style="background:${r.color}"></i><span>${esc(r.name)}</span><b>${right}</b></div>`;
+    // (a convoy: how far each friend is ahead of you or behind, not a ranking)
+    const gap = (r) => {
+      if (r.me) return myKm == null ? '' : `${myKm.toFixed(0)} km to go`;
+      const d = r.km - myKm, a = Math.abs(d);
+      return a < 0.05 ? 'with you' : `${a.toFixed(a < 10 ? 1 : 0)} km ${d < 0 ? 'ahead' : 'behind'}`;
+    };
+    el.innerHTML = `<div class="rb-h"><span>${cv ? '🚌🚌 Convoy' : race.unlimited ? '⚡ Race' : '🏁 Race'} ${race.code}</span><b>${t}</b></div>` + rows.map((r, k) => {
+      const right = r.res ? `${cv ? '✓' : '🏁'} ${fmtRace(r.res.time)}` : r.gone ? 'left' : r.km == null ? '…' : cv ? gap(r) : `${r.km.toFixed(r.km < 10 ? 1 : 0)} km`;
+      return `<div class="rb-r${r.me ? ' me' : ''}${r.gone ? ' gone' : ''}"><em>${cv ? '' : k + 1}</em><i style="background:${r.color}"></i><span>${esc(r.name)}</span><b>${right}</b></div>`;
     }).join('');
   }
 
@@ -208,8 +217,11 @@ export function initRaceUI({ race, net, me, tripOf, onCreate }) {
     if (!race.inRace || !Object.keys(race.results).length) return '';
     const rows = race.standings(null);
     const mine = rows.findIndex((r) => r.me);
-    const head = race.results[race.you] ? `<div class="rr-me">You finished <b>${ordinal(mine + 1)}</b> of ${rows.length}</div>` : '';
-    return `${head}<div class="arr-h">🏁 Race ${race.code}${race.unlimited ? ' ⚡ Unlimited' : ''} results</div>` + rows.map((r, k) => `<div class="row${r.me ? ' me' : ''}"><span><i class="dot" style="background:${r.color}"></i> ${k + 1}. ${esc(r.name)} <small>${esc(r.op)}</small></span><b>${r.res ? `${fmtRace(r.res.time)}${r.res.fines ? ` · fines ৳${Math.round(r.res.fines).toLocaleString('en-IN')}` : ''}` : r.gone ? 'left the race' : 'still driving…'}</b></div>`).join('');
+    const cv = race.convoy, done = rows.filter((r) => r.res).length;
+    const head = !race.results[race.you] ? ''
+      : cv ? `<div class="rr-me">🚌 Convoy: <b>${done}</b> of ${rows.length} bus${rows.length > 1 ? 'es' : ''} in</div>`
+        : `<div class="rr-me">You finished <b>${ordinal(mine + 1)}</b> of ${rows.length}</div>`;
+    return `${head}<div class="arr-h">${cv ? `🚌🚌 Convoy ${race.code} · arrivals` : `🏁 Race ${race.code}${race.unlimited ? ' ⚡ Unlimited' : ''} results`}</div>` + rows.map((r, k) => `<div class="row${r.me ? ' me' : ''}"><span><i class="dot" style="background:${r.color}"></i> ${cv ? '' : `${k + 1}. `}${esc(r.name)} <small>${esc(r.op)}</small></span><b>${r.res ? `${fmtRace(r.res.time)}${r.res.fines ? ` · fines ৳${Math.round(r.res.fines).toLocaleString('en-IN')}` : ''}` : r.gone ? `left the ${cv ? 'convoy' : 'race'}` : 'still driving…'}</b></div>`).join('');
   }
 
   render();

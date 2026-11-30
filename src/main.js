@@ -43,6 +43,8 @@ import { SERVICES } from './data/services.js';
 import { setBusRouteBoard } from './busModel.js';
 import { Race } from './race.js';
 import { initRaceUI, fmtRace } from './raceui.js';
+import { GhostCar, ghostKey } from './ghostcar.js';
+import { BOARD_URL, CLASSES, getBoard, postTime, boardRows, playerName } from './leaderboard.js';
 
 const $ = (id) => document.getElementById(id);
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -110,8 +112,8 @@ const fuelPrice = () => (vspec().fuelName === 'octane' ? OCTANE_PRICE : DIESEL_P
 const fuelName = () => vspec().fuelName || 'diesel';
 const tollOf = (g) => { const f = g.fee || TOLL_FEE, k = vspec().tollK; return k ? Math.max(20, Math.round((f * k) / 10) * 10) : f; };
 function saveSettings() {
-  const { type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints } = settings;
-  try { localStorage.setItem(SAVE('settings'), JSON.stringify({ v: 2, type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints, opId: settings.op.id })); } catch { /* private mode */ }
+  const { type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints, ghost } = settings;
+  try { localStorage.setItem(SAVE('settings'), JSON.stringify({ v: 2, type, time, traffic, quality, qualityManual, trip, mode, seats, at, speedCode, vehicle, paints, ghost, opId: settings.op.id })); } catch { /* private mode */ }
 }
 let route, chunks, sky, road, scenery, hud, traffic, rig, facilities, mirrors, aicams;   // eslint-disable-line prefer-const
 let net, stream, corridorRoot, tripMenu, netRoads;   // the road network, the world streamer, and the per-trip objects (src/world/stream.js)
@@ -129,6 +131,11 @@ const race = new Race(scene);
 let raceUI = null, raceRun = false;
 // ⚡ an Unlimited race (the host's room mode): no limiter, no speed limits or fines, light traffic
 let unlimitedRun = false;
+// 🚌🚌 a convoy (the room's mode): the race machinery (same start, shared traffic, friends on the map), but a normal
+// trip with passengers and fares, and nobody wins
+let convoyRun = false;
+// 👻 your best solo run on this route, driving it again (src/ghostcar.js)
+const ghostCar = new GhostCar(scene);
 const raceMe = () => onBus()
   ? { name: localStorage.getItem(SAVE('name')) || 'Driver', op: settings.op.id, opName: settings.op.en, type: settings.type }
   // a car or a bike: its paint goes in `op` (friends see your colour)
@@ -436,6 +443,7 @@ function changeTrip() {
   buildWorld(tripPath());
   restartTrip();
   stream.buildNow(player.s, 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z);
+  renderRouteBoard();
 }
 
 // ---------- turning at junctions (open map) ----------
@@ -446,6 +454,7 @@ function reroute(path, fromS, msg) {
   const keepS = player.s;
   route = new Route(net, path);
   route.rerouted = true;
+  ghostCar.rerouted();
   initJunctions(route, net);
   netRoads.setRoute(route);
   road = initRoad(route);
@@ -631,9 +640,10 @@ function restartTrip() {
   Object.assign(player, { sinceBreak: 0, breaks: 0, breakWarned: false, resting: 0, restPrompt: false, termHint: false, arriveT: 0, inTerminal: route.terminalAt(player.s, player.d) });
   // a multiplayer race: no passengers, no passenger voices (a practice / solo trip has them)
   // (your own car or bike: no passengers, no bus helper calling out)
-  if (passengers) passengers.race = raceRun || !onBus();
-  hud.noPax = raceRun || !onBus();
-  voice.noPax = raceRun || !onBus();
+  const noPax = (raceRun && !convoyRun) || !onBus();
+  if (passengers) passengers.race = noPax;
+  hud.noPax = noPax;
+  voice.noPax = noPax;
   voice.noHelper = !onBus();
   passengers?.reset();
   police?.reset();
@@ -642,7 +652,7 @@ function restartTrip() {
 
 // rest stops: stop in the lot and press F for a 20-minute passenger break (clock moves on, passengers happier)
 function restLogic(dt) {
-  if (raceRun || !onBus()) return;     // a race, or your own car / bike: no passengers asking for a break
+  if ((raceRun && !convoyRun) || !onBus()) return;     // a race, or your own car / bike: no passengers asking for a break
   player.sinceBreak += dt / 5;
   if (player.sinceBreak > 180 && !player.breakWarned) {
     player.breakWarned = true;
@@ -1030,14 +1040,19 @@ function events(dt) {
   // in the destination yard the trip ends once everyone has got down (G) and the door is shut
   const parked = !!dest && player.inTerminal === dest && Math.abs(player.phys.v) < 0.5;
   // (a race ends as soon as the bus stops in the yard: the passengers get down after the finish)
-  const raceEnd = raceRun && race.racing;
+  // (a convoy is a normal trip: it ends once the passengers are off)
+  const raceEnd = raceRun && race.racing && !convoyRun;
   player.arriveT = parked && (raceEnd || !passengers || passengers.allOff()) ? (player.arriveT || 0) + dt : 0;
   if (player.arriveT > 0.8 || atEnd) {
     state = 'arrived';
-    if (raceEnd) { race.finish(player); hud.toast(`🏁 Finished in ${fmtRace(race.raceTime())}!`, 'good', 4000); }
+    if (raceRun && race.racing) {
+      race.finish(player);
+      hud.toast(convoyRun ? `🚌 Convoy: you are in, after ${fmtRace(race.raceTime())}` : `🏁 Finished in ${fmtRace(race.raceTime())}!`, 'good', 4000);
+    }
     passengers?.finishTrip();          // everyone still aboard gets down at the terminal
     // (your own car or bike: no fares and no company money, just the drive)
     hud.arrival(player, onBus() ? settings.op.en : PERSONAL[settings.vehicle].name, route.endPlace, onBus() ? career.finishTrip(player, { dir: tripKey(), km: route.totalKm }) : null);
+    finishRun();
     if (settings.mode !== 'free') {
       const back = settings.trip.from === '@here' ? (settings.at?.near || 'Dhaka') : settings.trip.from;
       settings.at = { zilla: settings.trip.to };
@@ -1262,7 +1277,7 @@ function mapCtx() {
   const refs = [...new Set(route.segs.map((g) => g.chain.ref).filter((r) => r && !['DHK', 'CTG'].includes(r)))].join(', ');
   const free = settings.mode === 'free';
   return {
-    hud, route, stops, st: { x: ph.pos.x, z: ph.pos.z, yaw: ph.yaw, s: player.s, side: player.side }, friends: race.friends(),
+    hud, route, stops, st: { x: ph.pos.x, z: ph.pos.z, yaw: ph.yaw, s: player.s, side: player.side }, friends: [...race.friends(), ...ghostCar.friends()],
     title: free ? `🧭 Explore from <span class="bn">${nm(route.startPlace, 'bn')}</span><small>Take any road at a junction — the map follows you</small>`
       : `<span class="bn">${nm(route.startPlace, 'bn')} → ${nm(route.endPlace, 'bn')}</span><small>${nm(route.startPlace, 'en')} → ${nm(route.endPlace, 'en')} · ${Math.round(route.totalKm)} km via ${refs}</small>`,
     // (Explore: how far you have driven; no passengers, so no stops and no destination)
@@ -1494,7 +1509,7 @@ function renderVehicles() {
     b.onclick = () => {
       if (settings.vehicle === k) return;
       settings.vehicle = k; createPlayerBus(); applySeat(); saveSettings();
-      renderVehicles(); renderSpeedCode();
+      renderVehicles(); renderSpeedCode(); lbTab = null; renderRouteBoard();
       if (race.inRoom) race.hello(raceMe());
     };
     el.appendChild(b);
@@ -1619,7 +1634,8 @@ function toMenu() {
   const wasDriving = state === 'drive' || state === 'paused';
   if (wasDriving && !(player.arriveT > 0.8)) saveBusPosition();
   state = 'menu';
-  raceRun = false; unlimitedRun = false;
+  raceRun = false; unlimitedRun = false; convoyRun = false;
+  ghostCar.cancel(); ghostCar.stop(); $('ghost-gap').style.display = 'none';
   raceUI?.board(false);
   $('menu').style.display = 'block';
   hud.show(false);
@@ -1636,7 +1652,7 @@ function toMenu() {
 
 function startDrive(isRace = false) {
   if (isRace !== true) raceRun = false;          // the START button: a practice / solo trip
-  if (!raceRun) unlimitedRun = false;
+  if (!raceRun) { unlimitedRun = false; convoyRun = false; }
   if (police) police.off = unlimitedRun;
   hud.unlimited = unlimitedRun;
   audio.init();
@@ -1659,6 +1675,7 @@ function startDrive(isRace = false) {
     linkTraffic();
   }
   restartTrip();
+  beginRun();
   camera.clearViewOffset();
   rig.setMode('chase');
   $('menu').style.display = 'none';
@@ -1733,11 +1750,117 @@ const PERF_STEPS = [
   { applies: () => mirrors.hudOn, do() { mirrors.hudOn = false; }, undo() { mirrors.hudOn = true; } },
 ];
 
+// ---------- leaderboard and ghost: a drive that counts ----------
+// It counts when it starts at the origin terminal of a trip (not out on the road) and isn't an ⚡ Unlimited race.
+const vehLabel = () => (onBus() ? `${settings.op.en} · ${BUS_TYPES[settings.type]?.name || settings.type}${speedUnlocked() ? ' ⚡160' : ''}` : PERSONAL[settings.vehicle].name);
+const ghostLook = () => (onBus() ? { type: settings.type, op: settings.op.id } : { type: settings.vehicle, paint: paintOf() });
+const runClass = () => (!onBus() ? 'own' : raceRun && !convoyRun ? 'bus-np' : 'bus');
+function beginRun() {
+  const counts = settings.mode !== 'free' && settings.trip.from !== '@here' && !unlimitedRun && !!destTerminal();
+  player.run = counts ? { route: `${settings.trip.from}>${settings.trip.to}`, cls: runClass(), km: Math.round(route.totalKm), veh: vehLabel() } : null;
+  $('ghost-gap').style.display = 'none';
+  // the ghost: solo drives only (in a race or convoy your friends are there)
+  const key = counts && !raceRun ? ghostKey(player.run.route, player.run.cls) : null;
+  ghostCar.begin(key, { look: ghostLook(), play: settings.ghost !== false }).then((best) => {
+    if (best && state === 'drive' && player.run?.route === best.id.split('|')[0]) hud.toast(`👻 Your best run is on the road with you: <b>${fmtRace(best.time)}</b><br><small>Beat the ghost bus to the terminal</small>`, 'good', 4500);
+  });
+}
+const fmtGap = (a) => (a < 60 ? `${a.toFixed(1)} s` : fmtRace(a));
+function ghostHud() {
+  const el = $('ghost-gap');
+  if (!ghostCar.play || state !== 'drive') { el.style.display = 'none'; return; }
+  const g = player.side < 0 && !route.rerouted ? ghostCar.gap(player.elapsed, player.s) : null;
+  el.style.display = 'block';
+  el.innerHTML = g == null ? `👻 <small>your best</small> <b>${fmtRace(ghostCar.play.time)}</b>`
+    : `👻 <b class="${g > 0 ? 'behind' : 'ahead'}">${g > 0 ? '+' : '−'}${fmtGap(Math.abs(g))}</b> <small>${g > 0 ? 'behind' : 'ahead of'} your best</small>`;
+}
+function finishRun() {
+  // (a race or convoy: the race clock, the same as the results — pausing doesn't stop your friends)
+  const run = player.run, time = raceRun && race.inRace ? race.raceTime() : player.elapsed;
+  player.run = null;
+  ghostCar.stop();
+  $('ghost-gap').style.display = 'none';
+  $('arr-board').style.display = 'none';
+  if (!run || time < 20) { ghostCar.cancel(); return; }
+  ghostCar.finish(time).then((g) => {
+    if (!g?.saved) return;
+    hud.toast(g.prev == null ? `👻 Run saved — next time you race your own ghost (${fmtRace(time)})` : `👻 New best run! <b>${fmtRace(g.prev - time)}</b> faster than your ghost`, 'good', 4500);
+    renderRouteBoard();
+  });
+  arrivalBoard(run, time);
+}
+const zEn = (k) => net.zillas.get(k)?.en || k;
+const lbTitle = (route, cls) => { const [a, b] = route.split('>'); return `<div class="lb-h">🏆 Leaderboard <small>${CLASSES[cls].icon} ${CLASSES[cls].en} · ${zEn(a)} → ${zEn(b)}</small></div>`; };
+function keepKeys(el) { el.addEventListener('keydown', (e) => e.stopPropagation()); el.addEventListener('keyup', (e) => e.stopPropagation()); }
+// the arrival card: post the time (asks for a name the first time), then the table
+async function arrivalBoard(run, time) {
+  const el = $('arr-board');
+  if (!BOARD_URL) return;
+  el.style.display = 'block';
+  const title = lbTitle(run.route, run.cls);
+  const post = async () => {
+    el.innerHTML = `${title}<div class="lb-msg">Posting your time…</div>`;
+    try {
+      const b = await postTime({ ...run, time });
+      const you = b.you ? ` — <b>#${b.you.rank}</b> of ${b.count}` : '';
+      const msg = b.improved ? (b.prev == null ? `🏆 Your first time on this route${you}` : `🏆 New personal best, ${fmtRace(b.prev - time)} faster${you}`)
+        : `Your best stays ${fmtRace(b.you?.time)}${you}`;
+      el.innerHTML = `${title}<div class="lb-msg${b.improved ? ' good' : ''}">${msg}</div>${boardRows(b)}`;
+    } catch (e) {
+      el.innerHTML = `${title}<div class="lb-msg bad">Couldn't post the time (${e.message === 'slow down' ? 'too soon after the last one' : e.message === 'bad time' ? 'that is faster than any vehicle can drive this route' : 'the leaderboard server did not answer'})</div>`;
+    }
+  };
+  if (playerName()) { post(); return; }
+  let b = null;
+  try { b = await getBoard(run.route, run.cls); } catch { /* offline: the name box still shows */ }
+  el.innerHTML = `${title}${boardRows(b, { limit: 5 })}<div class="lb-post"><input id="lb-name" maxlength="18" placeholder="Your name for the leaderboard" autocomplete="off" spellcheck="false"><button class="btn" id="lb-send">🏆 Post ${fmtRace(time)}</button></div>`;
+  const inp = $('lb-name');
+  keepKeys(inp);
+  const send = () => {
+    const nm = inp.value.trim();
+    if (!nm) { inp.focus(); return; }
+    localStorage.setItem(SAVE('name'), nm);
+    if ($('race-name')) $('race-name').value = nm;
+    post();
+  };
+  $('lb-send').onclick = send;
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+}
+// the menu: the top times on the chosen route, and your ghost
+let lbTab = null;
+async function renderRouteBoard() {
+  const el = $('route-board');
+  if (!el || state !== 'menu') return;
+  const { from, to } = settings.trip;
+  if (settings.mode === 'free' || from === '@here' || from === to || !net.zillas.has(from) || !net.zillas.has(to)) { el.style.display = 'none'; return; }
+  const routeKey = `${from}>${to}`, own = onBus() ? 'bus' : 'own', cls = lbTab || own;
+  const token = (renderRouteBoard.t = {});
+  const ghostT = await ghostCar.best(ghostKey(routeKey, own));
+  if (token !== renderRouteBoard.t) return;
+  const ghostOn = settings.ghost !== false;
+  const ghost = `<div class="lb-ghost"><span>👻 ${ghostT != null ? `Ghost of your best run <b>${fmtRace(ghostT)}</b> <small>drives with you</small>` : '<small>Finish this route from the terminal and your best run comes back as a ghost bus to race</small>'}</span>${ghostT != null ? `<button id="ghost-toggle" class="${ghostOn ? 'on' : ''}">${ghostOn ? 'On' : 'Off'}</button>` : ''}</div>`;
+  const tabs = `<div class="lb-tabs">${Object.entries(CLASSES).map(([k, c]) => `<button data-c="${k}" class="${k === cls ? 'sel' : ''}" title="${c.en}">${c.icon}</button>`).join('')}</div>`;
+  const head = `<div class="lb-h">🏆 Top times <small>${CLASSES[cls].en}</small>${tabs}</div>`;
+  const draw = (body) => {
+    el.style.display = 'block';
+    el.innerHTML = (BOARD_URL ? head + body : '') + ghost;
+    for (const b of el.querySelectorAll('.lb-tabs button')) b.onclick = () => { lbTab = b.dataset.c; renderRouteBoard(); };
+    const g = $('ghost-toggle');
+    if (g) g.onclick = () => { settings.ghost = settings.ghost === false; saveSettings(); renderRouteBoard(); };
+  };
+  if (!BOARD_URL) { draw(''); return; }
+  draw('<div class="lb-msg">Loading…</div>');
+  let b = null, err = false;
+  try { b = await getBoard(routeKey, cls); } catch { err = true; }
+  if (token !== renderRouteBoard.t) return;
+  draw(err ? '<div class="lb-msg">The leaderboard is offline right now</div>' : boardRows(b, { limit: 5 }));
+}
+
 // ---------- racing with friends ----------
 let raceT = 0, raceMapT = 0;
 function raceRemainKm() { return tripLeft(); }
 function raceFrame(dt) {
-  if (!race.code) { if (raceRun) { raceRun = false; unlimitedRun = false; } raceUI?.board(false); return; }
+  if (!race.code) { if (raceRun) { raceRun = false; unlimitedRun = false; convoyRun = false; } raceUI?.board(false); return; }
   const ph = player.phys, sending = raceRun && race.inRace && (state === 'drive' || state === 'paused' || state === 'arrived');
   race.update(dt, { bus: player.bus, phys: ph, remainKm: raceRemainKm(), night: sky.night, camera, send: sending, traffic: state === 'drive' ? traffic : null,
     flags: { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL, indR: player.indR, reverse: ph.gear < 0 } });
@@ -1760,11 +1883,15 @@ function startRace(room) {
   settings.mode = 'trip';
   raceRun = true;
   unlimitedRun = room.mode === 'unlimited';
+  convoyRun = room.mode === 'convoy';
   tripMenu?.render();
   changeTrip();
   startDrive(true);
   const s = Math.max(0, Math.round(race.countdown() / 1000));
-  hud.toast(`${unlimitedRun ? '⚡ <b>UNLIMITED</b> ' : '🏁 '}Race ${race.code}: <span class="bn">${net.zillas.get(room.trip.from)?.bn} → ${net.zillas.get(room.trip.to)?.bn}</span><br><small>Starts in ${s} s — first bus to stop in the destination terminal wins</small>`, 'good', 5000);
+  const where = `<span class="bn">${net.zillas.get(room.trip.from)?.bn} → ${net.zillas.get(room.trip.to)?.bn}</span>`;
+  hud.toast(convoyRun
+    ? `🚌🚌 Convoy ${race.code}: ${where}<br><small>Leaves in ${s} s — drive there together, pick up passengers on the way</small>`
+    : `${unlimitedRun ? '⚡ <b>UNLIMITED</b> ' : '🏁 '}Race ${race.code}: ${where}<br><small>Starts in ${s} s — first bus to stop in the destination terminal wins</small>`, 'good', 5000);
 }
 // the room's route, for everyone but the host (the host's own menu choice is the room's route)
 function applyRoomTrip() {
@@ -1827,6 +1954,8 @@ function frame(now) {
       constrain(dt / 2);
     }
     placeBusModel(dt);
+    ghostCar.record(player.elapsed, player.bus, ph, player.s);
+    ghostCar.update(player.elapsed, camera, ph.pos);
     junctionLogic();
     extendFree();
     turnBack(dt);
@@ -1869,11 +1998,12 @@ function frame(now) {
         place: route.placeAt(player.s), clock, camLabel: rig.label(), indL: player.indL, indR: player.indR, blink,
         lights: player.lights, high: player.high, fog: player.fog, cruise: ph.cruise != null, cruiseKmh: (ph.cruise || 0) * 3.6, traffic: traffic.list,
         side: player.side, heading: player.heading, fuel: player.fuel, tank: tankL(), maxKmh: vspec().maxKmh || 160, rpmMax: vspec().rpmMax || 3000, redline: vspec().redline || 2300, costs: player.fuelCost + player.tollCost, mirrorsHud: mirrors.hudOn,
-        friends: race.friends(),
+        friends: [...race.friends(), ...ghostCar.friends()],
         // a wrong road: the real way to the destination (back and on), not the end of this road
         left: settings.mode !== 'free' && !destTerminal() ? tripLeft() : null, kmPerM: route.totalKm / route.length,
       };
       hud.update(st);
+      ghostHud();
       if (rig.mode === 'cabin') (player.bus.drawGauges || drawGauges)(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : vspec().maxKmh || 160, odo: route.realKm(player.s), fuel: player.fuel / tankL(), temp: 0.45 + ph.throttle * 0.1, clock });
     }
   } else if (state === 'menu') {
@@ -1969,9 +2099,10 @@ async function boot() {
   $('loading').style.display = 'none';
   $('menu').style.display = 'block';
   state = 'menu';
+  renderRouteBoard();
   requestAnimationFrame(frame);
   console.info(`[mohasorok] route ${(route.length / 1000).toFixed(1)} km game, ${route.places.length} places, ${route.bridges.length} bridges`);
-  window.__game = { get route() { return route; }, player, tripLeft, reroute, race, get state() { return state; }, get traffic() { return traffic; }, scene, renderer, settings, toBn, setTime,
+  window.__game = { get route() { return route; }, player, tripLeft, reroute, race, ghostCar, get state() { return state; }, get traffic() { return traffic; }, scene, renderer, settings, toBn, setTime,
     teleport(s, d = ROAD.laneCenters[0]) { resetPlayer(s, d); stream.buildNow(s, d < 0 ? 1 : -1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); traffic.init(s); }, get stream() { return stream; }, get netRoads() { return netRoads; }, get net() { return net; }, get facilities() { return facilities; }, get mirrors() { return mirrors; }, get rig() { return rig; }, get aicams() { return aicams; }, get passengers() { return passengers; },
     // debug: which meshes are under screen pixel (px, py)
     pick(px, py) {

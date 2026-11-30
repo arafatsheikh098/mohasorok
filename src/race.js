@@ -1,4 +1,4 @@
-// Race with friends: one room code, the same start terminal and destination, everyone's bus on everyone's road.
+// Race with friends (or drive in a convoy): one room code, the same start terminal and destination, everyone's bus on everyone's road.
 //
 // The room lives on a small relay server (race-server/, a free Cloudflare Worker). Each game sends its own
 // bus 5 times a second. The other buses are solid: they are drawn where they are now (carried on from their last
@@ -151,6 +151,9 @@ export class Race {
   // the host's race mode: 'normal' or 'unlimited'
   setMode(mode) { if (this.isHost) this.send({ t: 'mode', mode }); }
   get unlimited() { return this.room?.mode === 'unlimited'; }
+  // 🚌 a convoy: everyone drives the route together, with passengers and fares, and nobody wins
+  get convoy() { return this.room?.mode === 'convoy'; }
+  get mode() { return this.room?.mode || 'normal'; }
   setTrip(trip) { if (this.isHost) this.send({ t: 'trip', trip: { from: trip.from, to: trip.to } }); }
   ready(v) { this.send({ t: 'ready', v }); }
   start() { if (this.isHost) this.send({ t: 'start' }); }
