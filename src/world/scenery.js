@@ -286,6 +286,8 @@ function* sceneryChunk(route, ctx, quality, water, smokes, signItems) {
       }
       return true;
     };
+    // a solid box the bus can't drive through (world x/z, turned to yaw; hw across its local x, hl along its local z)
+    const solid = (x, z, yaw, hw, hl) => ctx.obstacles.push({ w: { x, z, yaw, hw, hl, r: Math.hypot(hw, hl) } });
     const tree = (x, z, scale, palm) => {
       q.setFromAxisAngle(UP, r() * Math.PI * 2);
       sc.setScalar(scale);
@@ -340,10 +342,12 @@ function* sceneryChunk(route, ctx, quality, water, smokes, signItems) {
         const x = cx + Math.cos(a) * rad - 10, z = cz + Math.sin(a) * rad;
         if (Math.hypot(x - cx - 25, z - cz) < 32 || !validAt(s, d, x, z, 5)) continue;
         const w = 4 + r() * 4, dp = 3.5 + r() * 2.5, h = 2.3 + r() * 0.5;
-        q.setFromAxisAngle(UP, route.yawAt(s) + (r() < 0.5 ? 0 : Math.PI / 2) + (r() - 0.5) * 0.4);
+        const hy = route.yawAt(s) + (r() < 0.5 ? 0 : Math.PI / 2) + (r() - 0.5) * 0.4;
+        q.setFromAxisAngle(UP, hy);
         m4.compose(p.set(x, 0, z), q, sc.set(w, h, dp));
         const wc = [0x9c8466, 0x8d7a62, 0x6f8fae, 0x8aa07a, 0xb7b0a2, 0xa0705a][Math.floor(r() * 6)];
         I.hut.push(m4, col.setHex(wc));
+        solid(x, z, hy, w / 2, dp / 2);
         m4.compose(p.set(x, h, z), q, sc.set(w + 0.6, 1.2 + r() * 0.5, dp + 0.7));
         I.roof.push(m4);
         if (r() < 0.35) {
@@ -425,6 +429,7 @@ function* sceneryChunk(route, ctx, quality, water, smokes, signItems) {
         const base = new THREE.Mesh(new THREE.BoxGeometry(36, 3.5, 20), mats.brick);
         base.position.set(p.x, 1.75, p.z);
         base.rotation.y = yaw;
+        solid(p.x, p.z, yaw, 18, 10);
         base.castShadow = base.receiveShadow = true;
         const ch = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.4, 34, 10), mats.brick);
         ch.position.set(p.x, 17, p.z);
@@ -481,6 +486,7 @@ function* sceneryChunk(route, ctx, quality, water, smokes, signItems) {
           m4.compose(p.setY(0.05), q.setFromAxisAngle(UP, yaw), sc.set(1, 1, 1));
           const fi = Math.floor(r() * N_FACADES);
           B.add(`f${fi}`, buildingGeo(w, h, dep).applyMatrix4(m4));
+          solid(p.x, p.z, yaw, w / 2, dep / 2);
           // roof clutter
           const tank = new THREE.BoxGeometry(1.6, 1.4, 1.6).translate((r() - 0.5) * w * 0.6, h + 0.7, (r() - 0.5) * dep * 0.5);
           const parapet = new THREE.BoxGeometry(w, 0.8, 0.2).translate(0, h + 0.4, dep / 2 - 0.1);
@@ -503,6 +509,7 @@ function* sceneryChunk(route, ctx, quality, water, smokes, signItems) {
             const mq = new THREE.Group();
             mq.position.set(p.x, 0, p.z);
             mq.rotation.y = route.yawAt(sm);
+            solid(p.x, p.z, mq.rotation.y, 8, 8);
             const hall = new THREE.Mesh(new THREE.BoxGeometry(16, 7, 16), mats.mosque);
             hall.position.y = 3.5;
             const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), mats.dome);

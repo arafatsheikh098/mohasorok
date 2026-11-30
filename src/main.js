@@ -870,6 +870,7 @@ function constrain(dt) {
   // wider than the bus, so turning into a fuel-station lane used to catch pillars and pumps it never touched,
   // and the nose-on stop left the bus jammed with no speed to steer away.)
   for (const o of facilities.obstacles) {
+    if (o.w) { solidHit(o.w); continue; }
     if (o.gate && o.gate.open > 0.55) continue;
     if (s + halfAlong < o.s0 || s - halfAlong > o.s1 || d + halfAcross < o.d0 || d - halfAcross > o.d1) continue;
     const n = obbOverlap({ x: d, z: s, yaw: -rel, hw: spec.W / 2, hl: spec.L / 2 },
@@ -886,6 +887,25 @@ function constrain(dt) {
       phys.v = Math.abs(fn) > 0.8 ? 0 : phys.v * (1 - Math.abs(fn));
     }
     wallHit(impact, o.gate ? 'Hit the toll barrier! Stop before the gate and wait.' : o.fence ? 'Hit the toll plaza wall — use a booth lane and pay the toll' : 'Crashed into a concrete island!');
+  }
+  // buildings (town shops, village huts, mosques, kilns): world-space boxes, so they stay right after the trip
+  // turns onto another road (their (s, d) on the new corridor would differ)
+  function solidHit(w) {
+    const bx = phys.pos.x + Math.sin(phys.yaw) * spec.center, bz = phys.pos.z + Math.cos(phys.yaw) * spec.center;
+    const reach = w.r + spec.L / 2 + 1;
+    if (Math.abs(bx - w.x) > reach || Math.abs(bz - w.z) > reach) return;
+    const n = obbOverlap({ x: bx, z: bz, yaw: phys.yaw, hw: spec.W / 2, hl: spec.L / 2 }, w);
+    if (!n) return;
+    const dx = n.depth * n.nx, dz = n.depth * n.nz;
+    phys.pos.x += dx; phys.pos.z += dz;
+    s += dx * tx + dz * tz; d += -dx * tz + dz * tx;
+    const fn = Math.sin(phys.yaw) * n.nx + Math.cos(phys.yaw) * n.nz;   // heading into the wall: nose-on stops
+    let impact = 0;
+    if (phys.v * fn < 0) {
+      impact = Math.abs(phys.v * fn);
+      phys.v = Math.abs(fn) > 0.8 ? 0 : phys.v * (1 - Math.abs(fn));
+    }
+    wallHit(impact, 'Crashed into a building!');
   }
   // a ferry crossing: the road stops at the end of the pontoon (cross with F, see ferryLogic)
   const fr = route.ferryAt(s);
