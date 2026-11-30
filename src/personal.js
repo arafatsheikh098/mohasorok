@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { buildCarModel, setVehicleLights } from './trafficModels.js';
 import { makeCanvas, canvasTexture, EN_FONT } from './textures.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // gear ratios × final drive (bike: × primary drive too)
 const SEDAN_GEARS = [3.3, 2.0, 1.4, 1.0, 0.8, 0.65].map((g) => g * 4.1);       // (a 6-step CVT feel)
@@ -243,96 +244,235 @@ function carInterior(v, c, spec) {
 }
 
 // ------------------------------------------------------------------ motorbike
-function wheelMesh(R, w, disc) {
+// Shaped after the Yamaha R15 V3/V4 (Yamaha's spec sheet): 1990 mm long, 725 mm wide, 1135 mm tall, 815 mm seat,
+// 1325 mm wheelbase, 25° rake, 100/80-17 front and 140/70-17 rear tyres, 282 / 220 mm discs. Side view in (z, y)
+// with the rear axle at z = 0: a sharp nose with twin LED eyes and a centre air intake, a short screen, a tall tank
+// with knee cut-outs, a split seat and an upswept tail, the Deltabox frame and an aluminium swingarm, the exhaust
+// on the right (−x) and the chain on the left (+x).
+const BIKE_M = {
+  disc: Object.assign(std(0xc9ccd0, 0.25, 0.9), { side: THREE.DoubleSide }),
+  engine: std(0x2c2e31, 0.6, 0.4), alloy: std(0xb4b8bc, 0.32, 0.85), rim: std(0x1d1e20, 0.4, 0.5), gold: std(0xc8a040, 0.3, 0.8),
+  black: std(0x141516, 0.55, 0.1), matte: std(0x202224, 0.85), tyre: std(0x161616, 0.92),
+  muffler: std(0x2a2b2d, 0.45, 0.6), intake: std(0x050505, 0.6), lens: new THREE.MeshPhysicalMaterial({ color: 0x9aa4ad, roughness: 0.05, metalness: 0.6, clearcoat: 1 }),
+};
+
+// A body panel from its side profile: `pts` [z, y] (a closed outline; a point with a third value `true` starts a
+// smooth run through the following points), extruded across x and shaped by width(z, y) (the full width there).
+// The edges are rounded over the outer third of each side, so a panel reads as moulded plastic, not a slab.
+function sidePanel(pts, width, round = 0.25) {
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i][2] === true) {                // a smooth run: this point and the 'c' points after it
+      const run = [new THREE.Vector2(pts[i][0], pts[i][1])];
+      while (pts[i + 1]?.[2] === 'c') { i++; run.push(new THREE.Vector2(pts[i][0], pts[i][1])); }
+      sh.splineThru(run);
+    } else sh.lineTo(pts[i][0], pts[i][1]);
+  }
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: true, bevelThickness: round, bevelSize: 0.018, bevelOffset: -0.018, bevelSegments: 4, curveSegments: 6 });
+  g.translate(0, 0, -0.5);
+  g.rotateY(-Math.PI / 2);                   // shape x -> world z, extrusion -> world x
+  const p = g.attributes.position, half = 0.5 + round;
+  for (let i = 0; i < p.count; i++) p.setX(i, (p.getX(i) / half) * width(p.getZ(i), p.getY(i)) / 2);
+  g.deleteAttribute('normal');
+  return toCreasedNormals(g, 0.7);
+}
+const lerp = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
+// a ring sector in the (z, y) plane about (0, 0): a mudguard or a hugger over a wheel
+function arcPanel(r0, r1, a0, a1, width) {
+  const pts = [];
+  for (let k = 0; k <= 12; k++) { const a = a0 + (a1 - a0) * k / 12; pts.push([Math.cos(a) * r1, Math.sin(a) * r1]); }
+  for (let k = 12; k >= 0; k--) { const a = a0 + (a1 - a0) * k / 12; pts.push([Math.cos(a) * r0, Math.sin(a) * r0]); }
+  return sidePanel(pts, () => width, 0.15);
+}
+
+// a wheel (spins about x): tyre with a real cross-section, a black alloy rim with 5 split spokes, a disc on one side
+function bikeWheel(R, w, rimR, disc, discSide) {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.TorusGeometry(R - w / 2, w / 2, 10, 28).rotateY(Math.PI / 2), M.rubber));
-  g.add(mesh(new THREE.CylinderGeometry(R - w * 0.95, R - w * 0.95, 0.025, 24).rotateZ(Math.PI / 2), M.dash, 0, 0, 0, false));
+  const prof = [];                            // tyre section (radius, x): round crown, straight walls down to the bead
+  const cw = w / 2;
+  prof.push(new THREE.Vector2(rimR - 0.005, -cw * 0.82));
+  for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + (k / 10) * Math.PI; prof.push(new THREE.Vector2(R - cw * 0.55 + Math.cos(a) * cw * 0.55, Math.sin(a) * cw)); }
+  prof.push(new THREE.Vector2(rimR - 0.005, cw * 0.82));
+  const tyre = new THREE.LatheGeometry(prof, 32).rotateZ(Math.PI / 2);
+  g.add(mesh(tyre, BIKE_M.tyre));
+  const rim = new THREE.CylinderGeometry(rimR, rimR, w * 0.78, 32, 1, true).rotateZ(Math.PI / 2);
+  g.add(mesh(rim, BIKE_M.rim, 0, 0, 0, false));
+  for (const sx of [-1, 1]) g.add(mesh(new THREE.TorusGeometry(rimR, 0.009, 6, 32).rotateY(Math.PI / 2), BIKE_M.rim, sx * w * 0.39, 0, 0, false));
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const sp = box(0.03, R - w, 0.035, M.metal, 0, Math.cos(a) * (R - w) / 2, Math.sin(a) * (R - w) / 2); sp.rotation.x = a; g.add(sp);
+    for (const da of [-0.13, 0.13]) {         // a split spoke: two arms from the hub that meet the rim apart
+      const sp = beam([0, Math.cos(a) * 0.05, Math.sin(a) * 0.05], [0, Math.cos(a + da) * (rimR - 0.01), Math.sin(a + da) * (rimR - 0.01)], 0.022, 0.016, BIKE_M.rim);
+      g.add(sp);
+    }
   }
-  g.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 12).rotateZ(Math.PI / 2), M.metal, 0, 0, 0, false));
-  if (disc) g.add(mesh(new THREE.CylinderGeometry(disc, disc, 0.006, 24).rotateZ(Math.PI / 2), M.chrome, 0.06, 0, 0, false));
+  g.add(mesh(new THREE.CylinderGeometry(0.055, 0.055, w * 0.7, 16).rotateZ(Math.PI / 2), BIKE_M.rim, 0, 0, 0, false));
+  g.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, w * 0.9, 10).rotateZ(Math.PI / 2), BIKE_M.alloy, 0, 0, 0, false));
+  if (disc) {
+    const ring = new THREE.RingGeometry(disc * 0.62, disc, 32).rotateY(Math.PI / 2);
+    g.add(mesh(ring, BIKE_M.disc, discSide * (w * 0.39 + 0.012), 0, 0, false));
+    for (let i = 0; i < 5; i++) {             // the carrier from the hub to the disc
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      g.add(beam([discSide * (w * 0.39 + 0.01), Math.cos(a) * 0.05, Math.sin(a) * 0.05], [discSide * (w * 0.39 + 0.01), Math.cos(a) * disc * 0.66, Math.sin(a) * disc * 0.66], 0.008, 0.02, BIKE_M.alloy));
+    }
+  }
   return g;
 }
 
 function buildBike(hex) {
-  const spec = finishSpec({ ...PERSONAL.bike, rearOH: 0.42, lampY: 0.86 });
+  const spec = finishSpec({ ...PERSONAL.bike, rearOH: 0.37, lampY: 0.8 });
   const { root, pivot, body, exterior } = frame(spec, 0);     // leans about the tyre contact line
-  const paint = new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.35, metalness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.15 });
-  const mats = { head: emissive(0xeeeeee, 0xfff2d0), tail: emissive(0x700000, 0xff1a0a), indL: emissive(0x8a5200, 0xffa000), indR: emissive(0x8a5200, 0xffa000) };
-  const R = spec.wheelR, wb = spec.wheelbase, e = exterior;
-  // wheels: rear on the swingarm, front in the fork (the fork, bars and front wheel steer together)
+  const paint = new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.32, metalness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.12 });
+  const mats = { head: emissive(0xdde4ea, 0xf4f8ff), tail: emissive(0x700000, 0xff1a0a), indL: emissive(0x8a5200, 0xffa000), indR: emissive(0x8a5200, 0xffa000) };
+  const e = exterior, B = BIKE_M;
+  const add = (geo, mat, x = 0, y = 0, z = 0) => { const m = mesh(geo, mat, x, y, z); e.add(m); return m; };
+  const put = (m) => { e.add(m); return m; };
+  const wb = spec.wheelbase;
+  const RF = 0.296, RR = 0.314;               // 100/80-17 and 140/70-17
+  const RAKE = 25 * Math.PI / 180;
+
+  // ---- wheels: the rear on the swingarm; the front in the fork, which steers about the raked head (the steer
+  // group is tilted by the rake, so turning it — rotation.y — swings the fork, bars and wheel about the real axis)
   const wheels = { front: [], all: [] };
-  const rw = wheelMesh(R, 0.14, 0.11); rw.position.set(0, R, 0); e.add(rw); wheels.all.push(rw);
-  const steer = new THREE.Group(); steer.position.set(0, R, wb); e.add(steer); wheels.front.push(steer);
-  const fw = wheelMesh(R, 0.1, 0.15); steer.add(fw); wheels.all.push(fw);
+  const rw = bikeWheel(RR, 0.14, 0.216, 0.11, -1); rw.position.set(0, RR, 0); e.add(rw); wheels.all.push(rw);
+  const steer = new THREE.Group(); steer.position.set(0, RF, wb); steer.rotation.x = -RAKE; e.add(steer); wheels.front.push(steer);
+  const fr = new THREE.Group(); fr.rotation.x = RAKE; steer.add(fr);     // (inside: plain side-view coordinates about the front axle)
+  const fw = bikeWheel(RF, 0.1, 0.216, 0.141, 1); fr.add(fw); wheels.all.push(fw);
+  const up = [0, Math.cos(RAKE), -Math.sin(RAKE)];                       // up the fork
+  const along = (t, x = 0) => [x, up[1] * t, up[2] * t];
   for (const sx of [-1, 1]) {
-    steer.add(beam([sx * 0.085, 0, 0], [sx * 0.085, 0.62, -0.25], 0.024, 0, M.metal, true));           // fork legs
-    steer.add(beam([sx * 0.08, 0.6, -0.22], [sx * 0.31, 0.6, -0.28], 0.016, 0, M.dash, true));         // clip-on bars
-    steer.add(beam([sx * 0.27, 0.6, -0.27], [sx * 0.36, 0.6, -0.29], 0.019, 0, M.rubber, true));       // grips
+    fr.add(beam(along(0.0, sx * 0.075), along(0.3, sx * 0.075), 0.019, 0, B.alloy, true));      // inner tubes (USD fork)
+    fr.add(beam(along(0.28, sx * 0.075), along(0.66, sx * 0.075), 0.027, 0, B.gold, true));      // gold outer tubes
+    fr.add(beam(along(0.04, sx * 0.075), along(-0.02, sx * 0.075).map((v, i) => i === 2 ? v + 0.05 : v), 0.02, 0.05, B.black)); // axle lugs
+    // clip-ons under the top yoke, sweeping out, back and down; rubber grips
+    const c0 = along(0.6, sx * 0.075), c1 = [sx * 0.24, c0[1] - 0.03, c0[2] - 0.07], c2 = [sx * 0.33, c0[1] - 0.045, c0[2] - 0.1];
+    fr.add(beam(c0, c1, 0.016, 0, B.black, true));
+    fr.add(beam(c1, c2, 0.02, 0, B.rubber, true));
+    fr.add(box(0.03, 0.035, 0.05, B.black, sx * 0.19, c0[1] - 0.005, c0[2] - 0.04));            // switch gear
   }
-  steer.add(box(0.2, 0.03, 0.1, M.dash, 0, 0.6, -0.23));                                               // top yoke
-  steer.add(beam([0, R + 0.05, 0.2], [0, R + 0.07, -0.16], 0.1, 0.02, paint));                       // front mudguard
-  // frame, swingarm, engine, exhaust
+  fr.add(box(0.2, 0.025, 0.1, B.alloy, 0, along(0.66)[1], along(0.66)[2] - 0.02));                 // top yoke
+  fr.add(box(0.2, 0.03, 0.08, B.black, 0, along(0.45)[1], along(0.45)[2] - 0.02));               // bottom yoke
+  const cal = box(0.04, 0.1, 0.05, B.gold, 0.11, 0.06, -0.12); cal.rotation.x = 0.6; fr.add(cal); // front caliper (left)
+  const fender = mesh(arcPanel(RF + 0.022, RF + 0.058, Math.PI * 0.27, Math.PI * 0.76, 0.12), paint); fr.add(fender);
+
+  // ---- frame, swingarm, chain, engine
+  const pivotZ = 0.56, pivotY = 0.45;
   for (const sx of [-1, 1]) {
-    e.add(beam([sx * 0.12, 0.92, 1.08], [sx * 0.15, 0.5, 0.55], 0.05, 0.08, M.metal));
-    e.add(beam([sx * 0.15, 0.5, 0.55], [sx * 0.09, R, 0], 0.035, 0.07, M.dash));
-    e.add(beam([sx * 0.15, 0.8, 0.5], [sx * 0.08, 0.88, -0.2], 0.03, 0.03, M.dash));                    // subframe
+    e.add(beam([sx * 0.13, 0.86, 1.04], [sx * 0.155, pivotY + 0.08, pivotZ + 0.02], 0.04, 0.11, B.alloy));        // Deltabox spar
+    e.add(beam([sx * 0.15, pivotY + 0.12, pivotZ + 0.04], [sx * 0.15, pivotY - 0.1, pivotZ - 0.02], 0.035, 0.1, B.alloy)); // pivot plate
+    // swingarm: deep at the pivot, slim at the axle
+    const arm = sidePanel([[pivotZ + 0.03, pivotY + 0.05], [0.04, RR + 0.04], [-0.04, RR + 0.03], [-0.04, RR - 0.03], [0.04, RR - 0.035], [pivotZ, pivotY - 0.07]], () => 0.035, 0.2);
+    add(arm, B.alloy, sx * 0.105, 0, 0);
+    e.add(beam([sx * 0.13, 0.62, 0.55], [sx * 0.08, 0.84, -0.12], 0.025, 0.025, B.black));                        // subframe
   }
-  e.add(box(0.3, 0.32, 0.4, M.dash, 0, 0.42, 0.78));
-  e.add(box(0.26, 0.18, 0.12, M.metal, 0, 0.5, 1.0));                                                  // radiator
-  e.add(beam([0.08, 0.22, 0.92], [0.14, 0.26, 0.45], 0.03, 0, M.metal, true));
-  e.add(beam([0.14, 0.26, 0.45], [0.17, 0.42, 0.05], 0.06, 0, M.dash, true));                          // muffler
-  // bodywork: fairing, tank, seat, tail
-  const fair = box(0.46, 0.36, 0.46, paint, 0, 0.8, 1.08); e.add(fair);
-  const lower = box(0.44, 0.3, 0.62, paint, 0, 0.5, 0.82); e.add(lower);
-  e.add(beam([0, 0.98, 1.31], [0, 1.13, 1.08], 0.3, 0.01, M.screen));                                // windscreen
-  e.add(box(0.4, 0.24, 0.42, paint, 0, 0.93, 0.72));                                                   // tank
-  e.add(box(0.27, 0.07, 0.42, M.seat, 0, 0.83, 0.35));
-  e.add(box(0.2, 0.06, 0.25, M.seat, 0, 0.92, 0.05));
-  e.add(beam([0, 0.86, 0.3], [0, 0.95, -0.3], 0.2, 0.13, paint));                                      // tail cowl
-  for (const sx of [-1, 1]) e.add(box(0.11, 0.05, 0.05, mats.head, sx * 0.08, 0.86, 1.31));
-  e.add(box(0.14, 0.05, 0.04, mats.tail, 0, 0.94, -0.31));
-  e.add(beam([0, 0.75, -0.18], [0, 0.6, -0.38], 0.16, 0.02, M.dash));                                  // hugger + plate holder
-  const plate = box(0.24, 0.12, 0.01, std(0xf4f4ef, 0.5), 0, 0.6, -0.4); e.add(plate);
+  e.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.008, 28).rotateZ(Math.PI / 2), B.engine, 0.125, RR, 0));      // rear sprocket
+  e.add(beam([0.125, RR + 0.1, 0], [0.125, pivotY + 0.0, pivotZ + 0.06], 0.012, 0.012, B.engine));              // chain
+  e.add(beam([0.125, RR - 0.1, 0], [0.125, pivotY - 0.08, pivotZ + 0.06], 0.012, 0.012, B.engine));
+  e.add(beam([0.135, RR + 0.13, 0.05], [0.135, pivotY + 0.05, pivotZ - 0.06], 0.006, 0.04, B.black));          // chain guard
+  const rcal = box(0.035, 0.07, 0.06, B.black, -0.095, RR - 0.06, -0.07); rcal.rotation.x = -0.5; e.add(rcal);    // rear caliper (right)
+  // engine: crankcase, forward-leaning cylinder, clutch / generator covers
+  add(sidePanel([[0.98, 0.5], [0.98, 0.32], [0.86, 0.24], [0.62, 0.25], [0.56, 0.34], [0.6, 0.52], [0.8, 0.58]], () => 0.28, 0.2), B.engine);
+  add(sidePanel([[0.92, 0.5], [1.06, 0.72], [0.94, 0.78], [0.8, 0.56]], () => 0.22, 0.2), B.engine);
+  add(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 20).rotateZ(Math.PI / 2), B.alloy, -0.15, 0.36, 0.72);      // clutch cover (right)
+  add(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 20).rotateZ(Math.PI / 2), B.engine, 0.15, 0.37, 0.76);      // generator cover (left)
+  put(box(0.3, 0.2, 0.05, B.black, 0, 0.6, 1.1)).rotation.x = -0.35;                                               // radiator
+  // exhaust: the header under the engine, a short upswept muffler on the right with a silver end cap
+  e.add(beam([-0.04, 0.5, 1.02], [-0.06, 0.24, 0.95], 0.022, 0, B.muffler, true));
+  e.add(beam([-0.06, 0.24, 0.95], [-0.1, 0.21, 0.6], 0.022, 0, B.muffler, true));
+  e.add(beam([-0.1, 0.21, 0.6], [-0.15, 0.26, 0.5], 0.025, 0, B.muffler, true));
+  const mA = [-0.17, 0.28, 0.5], mB = [-0.18, 0.43, 0.2];
+  e.add(beam(mA, mB, 0.07, 0, B.muffler, true));
+  e.add(beam([-0.235, 0.31, 0.45], [-0.235, 0.43, 0.24], 0.012, 0.1, B.alloy));                                   // heat shield
+  e.add(beam([mB[0], mB[1] - 0.008, mB[2] + 0.025], [mB[0], mB[1] + 0.014, mB[2] - 0.035], 0.072, 0, B.disc, true)); // end cap
+  // rear sets: rider and pillion pegs on alloy hangers
   for (const sx of [-1, 1]) {
-    const ind = sx > 0 ? mats.indL : mats.indR;
-    e.add(box(0.05, 0.035, 0.07, ind, sx * 0.22, 0.8, 1.22));
-    e.add(beam([sx * 0.04, 0.82, -0.25], [sx * 0.15, 0.82, -0.3], 0.012, 0, M.dash, true));
-    e.add(box(0.05, 0.035, 0.06, ind, sx * 0.16, 0.82, -0.3));
+    e.add(beam([sx * 0.16, 0.5, 0.5], [sx * 0.17, 0.36, 0.4], 0.025, 0.07, B.alloy));
+    e.add(beam([sx * 0.16, 0.37, 0.4], [sx * 0.24, 0.37, 0.4], 0.013, 0, B.rubber, true));
+    e.add(beam([sx * 0.12, 0.62, 0.3], [sx * 0.15, 0.48, 0.14], 0.02, 0.05, B.black));
+    e.add(beam([sx * 0.15, 0.48, 0.14], [sx * 0.22, 0.48, 0.14], 0.011, 0, B.rubber, true));
   }
-  // mirrors on the fairing
+
+  // ---- bodywork
+  // nose cowl: sharp beak, the headlights in its face, wide at the back where it meets the tank
+  add(sidePanel([
+    [1.56, 0.8], [1.47, 0.885, true], [1.34, 0.935, 'c'], [1.18, 0.965, 'c'], [1.07, 0.95], [1.04, 0.84], [1.12, 0.74],
+    [1.3, 0.7], [1.46, 0.71, true], [1.54, 0.75, 'c'],
+  ], (z, y) => lerp(0.44, 0.17, (z - 1.18) / 0.37) * (y > 0.9 ? 1 - (y - 0.9) * 3 : 1)), paint);
+  // side fairings: from under the eyes back over the radiator and the front of the engine
+  add(sidePanel([
+    [1.46, 0.74], [1.06, 0.9], [0.95, 0.82], [0.88, 0.68], [0.86, 0.5], [0.9, 0.34], [0.96, 0.3],
+    ...[170, 150, 125, 100, 78].map((a, k) => [wb + 0.37 * Math.cos(a * Math.PI / 180), RF + 0.37 * Math.sin(a * Math.PI / 180), k === 0 ? true : 'c']),
+  ], (z, y) => lerp(0.3, 0.42, (y - 0.3) / 0.25) * lerp(1, 0.6, (z - 1.2) / 0.26)), paint);
+  // a black lower cowl and belly pan under the engine
+  add(sidePanel([[1.0, 0.32], [0.9, 0.38], [0.8, 0.33], [0.62, 0.22], [0.7, 0.2], [0.94, 0.22]], () => 0.3), B.matte);
+  // the centre air intake and the two LED eyes either side of it (and the position-light strips over them)
+  put(box(0.06, 0.05, 0.03, B.intake, 0, 0.765, 1.535));
+  for (const sx of [-1, 1]) {
+    const eye = box(0.085, 0.032, 0.02, mats.head, sx * 0.07, 0.8, 1.505); eye.rotation.set(-0.35, -sx * 0.62, sx * 0.18); e.add(eye);
+    const drl = box(0.1, 0.01, 0.02, mats.head, sx * 0.085, 0.832, 1.475); drl.rotation.set(-0.5, -sx * 0.62, sx * 0.25); e.add(drl);
+    const ind = box(0.05, 0.022, 0.03, sx > 0 ? mats.indL : mats.indR, sx * 0.205, 0.75, 1.33); ind.rotation.y = sx * 0.5; e.add(ind);
+  }
+  // screen
+  add(sidePanel([[1.36, 0.93], [1.25, 1.06, true], [1.17, 1.12, 'c'], [1.15, 1.115], [1.32, 0.925]], (z, y) => lerp(0.3, 0.2, (y - 0.93) / 0.19), 0.15), M.screen);
+  // tank: tall at the front, knee cut-outs where it narrows into the seat
+  add(sidePanel([
+    [1.03, 0.9], [1.0, 0.985, true], [0.9, 1.03, 'c'], [0.76, 1.01, 'c'], [0.62, 0.92, 'c'], [0.57, 0.86], [0.6, 0.78], [0.86, 0.76], [1.0, 0.83],
+  ], (z, y) => lerp(0.31, 0.44, (z - 0.6) / 0.3) * (y > 0.97 ? 1 - (y - 0.97) * 4 : 1)), paint);
+  put(box(0.09, 0.012, 0.11, B.alloy, 0, 1.03, 0.9)).rotation.x = 0.1;                                            // filler cap
+  // split seat: the rider low, the pillion pad stepped up
+  add(sidePanel([[0.62, 0.875], [0.5, 0.85, true], [0.32, 0.84, 'c'], [0.2, 0.855], [0.18, 0.8], [0.6, 0.79]], (z) => lerp(0.3, 0.22, (z - 0.4) / 0.22)), M.seat);
+  add(sidePanel([[0.17, 0.895], [-0.08, 0.935], [-0.1, 0.9], [0.16, 0.86]], (z) => lerp(0.2, 0.15, -z / 0.1)), M.seat);
+  // upswept tail with side panels down to the subframe, pointed at the back
+  add(sidePanel([
+    [0.62, 0.8], [0.2, 0.83], [0.17, 0.88], [-0.1, 0.915], [-0.3, 0.99], [-0.32, 0.965], [-0.18, 0.89, true], [0.08, 0.76, 'c'], [0.38, 0.7, 'c'], [0.56, 0.7],
+  ], (z) => lerp(0.08, 0.32, (z + 0.32) / 0.7)), paint);
+  add(sidePanel([[0.4, 0.71], [0.08, 0.765], [-0.18, 0.885], [-0.2, 0.87], [0.06, 0.74], [0.4, 0.68]], (z) => lerp(0.07, 0.3, (z + 0.2) / 0.6)), B.matte);  // black under-tail
+  const tl = box(0.13, 0.03, 0.05, mats.tail, 0, 0.955, -0.29); tl.rotation.x = -0.4; e.add(tl);                 // LED tail light
+  // hugger over the rear tyre and the licence-plate holder hanging from the tail
+  const hug = mesh(arcPanel(RR + 0.02, RR + 0.04, Math.PI * 0.32, Math.PI * 0.62, 0.15), B.matte, 0, RR, 0); e.add(hug);
+  e.add(beam([0, 0.82, -0.12], [0, 0.66, -0.33], 0.12, 0.012, B.matte));
+  const plate = box(0.2, 0.12, 0.008, std(0xf4f4ef, 0.5), 0, 0.6, -0.355); plate.rotation.x = 0.25; e.add(plate);
+  for (const sx of [-1, 1]) {
+    e.add(beam([sx * 0.05, 0.72, -0.26], [sx * 0.13, 0.73, -0.28], 0.008, 0, B.black, true));
+    e.add(box(0.045, 0.025, 0.05, sx > 0 ? mats.indL : mats.indR, sx * 0.145, 0.73, -0.285));
+  }
+  // mirrors on stalks from the fairing, beside the screen
   const mirrorGlasses = [];
   for (const sx of [-1, 1]) {
-    e.add(beam([sx * 0.18, 1.0, 1.08], [sx * 0.3, 1.06, 1.02], 0.01, 0, M.dash, true));
-    e.add(box(0.13, 0.075, 0.04, M.dash, sx * 0.32, 1.07, 1.03));
-    const gl = mirrorGlass(0.11, 0.06, sx * 0.32, 1.07, 1.007, sx * 0.1); e.add(gl); mirrorGlasses.push(gl);
+    e.add(beam([sx * 0.17, 0.95, 1.24], [sx * 0.29, 1.02, 1.2], 0.012, 0, B.black, true));
+    e.add(mesh(new THREE.SphereGeometry(0.06, 14, 8).scale(1.15, 0.6, 0.45), B.black, sx * 0.315, 1.03, 1.2));
+    const gl = mirrorGlass(0.11, 0.055, sx * 0.315, 1.03, 1.17, sx * 0.1); e.add(gl); mirrorGlasses.push(gl);
   }
-  // the cluster (an LCD above the top yoke)
+  // the LCD cluster behind the screen
   const [gc, gx] = makeCanvas(512, 256);
   const gt = canvasTexture(gc, { repeat: false });
   const glow = new THREE.MeshStandardMaterial({ map: gt, emissive: 0xffffff, emissiveMap: gt, emissiveIntensity: 0.3, roughness: 0.5 });
-  e.add(box(0.2, 0.11, 0.05, M.dash, 0, 1.04, 1.01));
-  const lcd = mesh(new THREE.PlaneGeometry(0.17, 0.085), glow, 0, 1.045, 0.955, false); lcd.rotation.set(-0.45, Math.PI, 0, 'YXZ'); e.add(lcd);
-  // the rider, tucked in a little
-  const hip = [0, 0.95, 0.28], sh = [0, 1.25, 0.53];
-  e.add(beam(hip, sh, 0.17, 0, M.jacket, true));
-  const helmet = mesh(new THREE.SphereGeometry(0.145, 20, 14), paint, 0, 1.42, 0.62); e.add(helmet);
-  const visor = mesh(new THREE.SphereGeometry(0.147, 20, 10, Math.PI / 2 - 0.9, 1.8, 1.25, 0.6), M.visor, 0, 1.42, 0.62); e.add(visor);
+  put(box(0.2, 0.11, 0.05, M.dash, 0, 1.0, 1.15)).rotation.x = -0.45;
+  const lcd = mesh(new THREE.PlaneGeometry(0.17, 0.085), glow, 0, 1.007, 1.122, false); lcd.rotation.set(-0.45, Math.PI, 0, 'YXZ'); e.add(lcd);
+
+  // ---- the rider, tucked in: hips on the seat, knees on the tank, feet on the pegs, hands on the clip-ons
+  const grip = (sx) => [sx * 0.3, RF + along(0.6)[1] - 0.04, wb + along(0.6)[2] - 0.09];   // (the fork group is level when straight)
+  const hip = [0, 0.93, 0.32], sh = [0, 1.24, 0.71];
+  e.add(beam(hip, sh, 0.16, 0, M.jacket, true));                                                                 // torso
+  e.add(mesh(new THREE.SphereGeometry(0.135, 14, 10).scale(1.05, 0.7, 1.1), M.jeans, 0, 0.92, 0.3));              // seat
+  e.add(beam([0, 1.27, 0.74], [0, 1.33, 0.8], 0.05, 0, M.jacket, true));                                        // neck
+  const helmet = mesh(new THREE.SphereGeometry(0.145, 22, 16).scale(1, 1, 1.12), paint, 0, 1.39, 0.83); e.add(helmet);
+  const visor = mesh(new THREE.SphereGeometry(0.148, 22, 10, Math.PI / 2 - 0.9, 1.8, 1.25, 0.6).scale(1, 1, 1.12), M.visor, 0, 1.39, 0.83); e.add(visor);
   for (const sx of [-1, 1]) {
-    const elbow = [sx * 0.25, 1.05, 0.8];
-    e.add(beam([sx * 0.17, 1.23, 0.53], elbow, 0.05, 0, M.jacket, true));
-    e.add(beam(elbow, [sx * 0.32, 0.91, 1.03], 0.042, 0, M.jacket, true));
-    const knee = [sx * 0.2, 0.8, 0.72];
-    e.add(beam([sx * 0.11, 0.93, 0.3], knee, 0.075, 0, M.jeans, true));
-    e.add(beam(knee, [sx * 0.15, 0.42, 0.38], 0.06, 0, M.jeans, true));
-    e.add(box(0.09, 0.08, 0.24, M.rubber, sx * 0.16, 0.37, 0.45));
+    const shoulder = [sx * 0.19, 1.22, 0.7], elbow = [sx * 0.27, 1.04, 0.86], hand = grip(sx);
+    e.add(beam(shoulder, elbow, 0.055, 0, M.jacket, true));
+    e.add(beam(elbow, hand, 0.045, 0, M.jacket, true));
+    e.add(mesh(new THREE.SphereGeometry(0.04, 10, 8), B.black, ...hand));                                        // glove
+    const knee = [sx * 0.2, 0.8, 0.72], ankle = [sx * 0.19, 0.42, 0.38];
+    e.add(beam([sx * 0.11, 0.93, 0.32], knee, 0.068, 0, M.jeans, true));
+    e.add(beam(knee, ankle, 0.058, 0, M.jeans, true));
+    e.add(box(0.08, 0.1, 0.25, B.black, sx * 0.2, 0.39, 0.43));                                                  // boot on the peg
   }
   const v = { root, pivot, body, exterior, wheels, mats, spec, type: 'bike', personal: true, mirrorGlass: mirrorGlasses, doorLeaves: null,
     cabinLed: glow, dashLight: { intensity: 0 }, gauge: { canvas: gc, ctx: gx, tex: gt }, drawGauges: drawBikeGauges };
   // the rider's eye, inside the helmet (its inside is not drawn)
-  v.driver = new THREE.Vector3(0, 1.44, 0.66);
+  v.driver = new THREE.Vector3(0, 1.4, 0.88);
   v.helmet = [helmet, visor];
   return v;
 }
