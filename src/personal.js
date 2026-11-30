@@ -448,8 +448,10 @@ function buildBike(hex) {
   const [gc, gx] = makeCanvas(512, 256);
   const gt = canvasTexture(gc, { repeat: false });
   const glow = new THREE.MeshStandardMaterial({ map: gt, emissive: 0xffffff, emissiveMap: gt, emissiveIntensity: 0.3, roughness: 0.5 });
-  put(box(0.2, 0.11, 0.05, M.dash, 0, 1.0, 1.15)).rotation.x = -0.45;
-  const lcd = mesh(new THREE.PlaneGeometry(0.17, 0.085), glow, 0, 1.007, 1.122, false); lcd.rotation.set(-0.45, Math.PI, 0, 'YXZ'); e.add(lcd);
+  // (the housing leans forward at the top so its face, and the screen on it, look up and back at the rider)
+  // (just under the screen, where the rider sees it below the road ahead)
+  put(box(0.22, 0.12, 0.05, M.dash, 0, 1.025, 1.2)).rotation.x = 0.45;
+  const lcd = mesh(new THREE.PlaneGeometry(0.19, 0.095), glow, 0, 1.0372, 1.1748, false); lcd.rotation.set(-0.45, Math.PI, 0, 'YXZ'); e.add(lcd);
 
   // ---- the rider, tucked in: hips on the seat, knees on the tank, feet on the pegs, hands on the clip-ons
   const grip = (sx) => [sx * 0.3, RF + along(0.6)[1] - 0.04, wb + along(0.6)[2] - 0.09];   // (the fork group is level when straight)
