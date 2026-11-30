@@ -619,9 +619,9 @@ function resetToRightRoad() {
 }
 // ---------- race checkpoints ----------
 // In a race (not a convoy) every zilla town on the way is a checkpoint, and the start terminal is the first one.
-// Damage from crashes (traffic, racers, walls) adds up: at ৳30,000 the bus is towed back to the last checkpoint
+// Damage from crashes (traffic, racers, walls) adds up: at ৳60,000 the bus is towed back to the last checkpoint
 // passed and repaired. Driving off the road (the fields) for 15 s in a row does the same; a countdown shows.
-const CP_DAMAGE = 30000, CP_OFFROAD = 15;
+const CP_DAMAGE = 60000, CP_OFFROAD = 15;
 const cp = { at: null, dmg: 0, off: 0, prevS: 0, shown: -1 };
 const cpOn = () => raceRun && !convoyRun && race.racing && race.countdown() <= 0;
 function cpReset() { Object.assign(cp, { at: null, dmg: 0, off: 0, prevS: player.s, shown: -1 }); cpWarn(0); }
