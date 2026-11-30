@@ -1448,9 +1448,16 @@ function handleKeys() {
     const moved = resetToRightRoad();        // on a wrong road: back to where it went wrong, the right way round
     if (!moved) resetPlayer(player.s, player.side > 0 ? -lc : lc);
     if (player.fuel <= 0) {
-      const l = Math.min(40, Math.round(tankL() * 0.5));
-      player.fuel = l; player.fuelCost += l * fuelPrice() * 1.5;
-      hud.toast(onBus() ? 'Supervisor brought 40 L of diesel in a jerrycan (৳ extra)' : `A roadside shop sold you ${l} L of ${fuelName()} in bottles (৳ extra)`);
+      // emergency fuel: only enough to limp to the nearest filling station (ahead if there is one), not a full can
+      const sts = route.stations || [];
+      const ahead = sts.map((st) => (st.sc - player.s) * player.heading).filter((x) => x > -20);
+      const behind = sts.map((st) => Math.abs(st.sc - player.s));
+      const dist = ahead.length ? Math.max(0, Math.min(...ahead)) : behind.length ? Math.min(...behind) : 3000;
+      const km = dist * (route.totalKm / route.length);
+      const l = Math.max(+(tankL() * 0.01).toFixed(1), +((km / kmPerL()) * 1.5 + tankL() * 0.005).toFixed(1));
+      player.fuel = l; player.fuelCost += l * fuelPrice() * 1.5; player.fuelWarn = 2;
+      const where = `${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'} to the nearest ⛽`;
+      hud.toast(onBus() ? `Supervisor brought ${l} L of diesel in a jerrycan — just enough for ${where} (৳ extra)` : `A roadside shop sold you ${l} L of ${fuelName()} in bottles — just enough for ${where} (৳ extra)`, 'bad', 5000);
     }
     if (!moved) hud.toast(onBus() ? 'Bus reset to the road' : 'Back on the road');
   }
