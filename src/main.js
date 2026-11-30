@@ -2041,6 +2041,7 @@ function frame(now) {
     const raceHold = raceRun && race.countdown() > 0;       // on the grid, waiting for the green light
     for (let k = 0; k < 2; k++) {
       ph.unlimited = unlimitedRun;
+      ph.race = raceRun && !convoyRun;
       ph.update(dt / 2, { throttle: player.fuel > 0 && !player.refuelling && !(player.resting > 0) && !raceHold ? input.throttle : 0, brake: input.brake, steer: input.steer, handbrake: input.handbrake || player.refuelling || player.resting > 0 || raceHold });
       constrain(dt / 2);
     }

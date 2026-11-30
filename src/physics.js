@@ -10,6 +10,8 @@ const G = 9.81;
 // (0 → 100 km/h in about 3.5 s), then constant power, so it keeps pulling as long as you hold the pedal; only the
 // air drag sets the top speed (~360 km/h). Brakes and cornering grip are raised too, or no curve could be made.
 export const UNLIMITED = { acc: 8.5, pw: 260, brake: 11, grip: 11, steerV: 20 };
+// Space (handbrake) in m/s²: gentle when driving normally; in a race it is the hard stop, and harder still in Unlimited
+const HANDBRAKE = { normal: 4, race: 10, unlimited: 14 };
 const TORQUE = [[500, 900], [800, 1500], [1100, 1950], [1500, 1950], [1900, 1750], [2300, 1450], [2600, 0]];
 
 function curveAt(curve, rpm) {
@@ -52,6 +54,7 @@ export class BusPhysics {
     this.grip = 1;                    // road grip: 1 dry, ~0.75 on a wet road (weather.js)
     this.governor = 140 / 3.6;      // top speed limiter
     this.unlimited = false;           // ⚡ Unlimited race mode (UNLIMITED above)
+    this.race = false;                // in a race (not a convoy): Space brakes hard (HANDBRAKE)
     this.drive = spec.drive || null;  // a car or a motorbike (src/personal.js), else the bus's diesel
     if (this.drive?.top) this.governor = this.drive.top / 3.6;
     else if (this.drive) this.governor = Infinity;
@@ -97,13 +100,14 @@ export class BusPhysics {
     this.brake = brk;
 
     const D = this.drive, unl = this.unlimited;
+    const hb = input.handbrake ? HANDBRAKE[unl ? 'unlimited' : this.race ? 'race' : 'normal'] * this.mass : 0;
     let drive = 0, aero, roll, brakeF, engBrake;
     if (D) {
       // ---- a car or a motorbike (src/personal.js): its own torque curve, gearbox, drag and brakes
       drive = this._personalDrive(dt, thr, speed, D, unl);
       aero = 0.5 * 1.2 * D.CdA * this.v * this.v;
       roll = (D.crr + this.offroad * 0.05) * this.mass * G;
-      brakeF = (brk * (unl ? Math.max(D.brake, UNLIMITED.brake) : D.brake) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);
+      brakeF = (brk * (unl ? Math.max(D.brake, UNLIMITED.brake) : D.brake) * this.mass + hb) * (0.35 + 0.65 * this.grip);
       const top = D.gears[D.gears.length - 1], ratio = this.gear > 0 ? D.gears[this.gear - 1] : top;
       engBrake = thr < 0.05 && speed > 1 ? D.engBrake * this.mass * (ratio / top) ** 0.6 : 0;
     } else {
@@ -129,7 +133,7 @@ export class BusPhysics {
       }
       aero = 0.5 * 1.2 * 0.6 * 8.2 * this.v * this.v;
       roll = (0.009 + this.offroad * 0.05) * this.mass * G;
-      brakeF = (brk * (unl ? UNLIMITED.brake : 6.5) * this.mass + (input.handbrake ? 4 * this.mass : 0)) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
+      brakeF = (brk * (unl ? UNLIMITED.brake : 6.5) * this.mass + hb) * (0.35 + 0.65 * this.grip);   // wet road: longer stops
       // engine braking / retarder when off throttle
       engBrake = thr < 0.05 && speed > 1 ? 0.25 * this.mass * (this.gear > 0 ? 1 / this.gear + 0.15 : 0.2) : 0;
     }
