@@ -697,11 +697,12 @@ function extendFree() {
   const more = (goals && net.path(end, goals, { avoid: new Set([last.road]) })) || net.straightOn(end, last, 120, pathNodes(route.path.slice(0, -1)));
   if (more.length) reroute([...route.path, ...more], route.length - 40, null);
 }
+const RACE_FUEL_L = 20;                          // a race: every racer starts with the same 20 L (a bike's 11 L tank is full)
 function restartTrip() {
   if (route.rerouted) { buildWorld(tripPath()); stream.buildNow(startPoint()[0], 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); }
   resetPlayer(...startPoint());
   Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, paidFlyovers: new Set(),
-    fuel: tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
+    fuel: raceRun && !convoyRun ? Math.min(RACE_FUEL_L, tankL()) : tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
   cpReset();
