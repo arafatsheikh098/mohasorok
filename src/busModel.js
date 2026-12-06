@@ -579,7 +579,8 @@ export function buildBus(type, opIn, { interior = false, texScale = 1, seed = 1 
   }
   // Bangladeshi touches on the AK1J body
   // entrance door on the left (every bus type): dark doorway + two glass leaves on hinges at their outer
-  // edges, so they swing out when the helper opens the door (setBusDoor)
+  // edges, so they swing in, into the stairwell, when the helper opens the door (setBusDoor); nothing
+  // sticks out of the side to block the left mirror
   const doorLeaves = [];
   {
     const glassMat = interior ? M.glassPlayer : M.glassAI;
@@ -588,7 +589,7 @@ export function buildBus(type, opIn, { interior = false, texScale = 1, seed = 1 
     frame.position.set(s.W / 2 + 0.01, s.floor + dh / 2, (dz0 + dz1) / 2);
     exterior.add(frame);
     // each leaf is a solid door: aluminium frame with a glass panel on both faces, so it reads clearly
-    // both shut (framed glass on the dark doorway) and open (a slab standing out from the side)
+    // both shut (framed glass on the dark doorway) and open (folded back against the stairwell)
     const lw = (dz0 - dz1) / 2 - 0.05, lh = dh - 0.1;
     const leafFrame = new THREE.MeshStandardMaterial({ color: 0x9aa3aa, metalness: 0.7, roughness: 0.35 });
     const leafPane = new THREE.MeshStandardMaterial({ color: 0x2c4a5e, metalness: 0.6, roughness: 0.12, emissive: 0x0b1820 });
@@ -1138,7 +1139,8 @@ function addInterior(bus, r) {
   const door = plane(0.95, s.winTop - (floorY - 0.6), tint, s.W / 2 - 0.05, (s.winTop + floorY - 0.6) / 2, s.front - 0.78, -Math.PI / 2);
   door.renderOrder = 3;
   bus.doorInner = door;           // folds away with the outside leaves (setBusDoor)
-  for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.55, 0.06, 0.3), std(0x3a3a3a, 0.9), s.W / 2 - 0.35, floorY - 0.2 - k * 0.35, s.front - 0.55 - k * 0.12);
+  // (the steps sit between the two door leaves, which fold back against the stairwell when open)
+  for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.55, 0.06, 0.3), std(0x3a3a3a, 0.9), s.W / 2 - 0.35, floorY - 0.2 - k * 0.35, s.front - 0.72 - k * 0.12);
   add(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 8), M.chrome, s.W / 2 - 0.35, floorY + 0.5, s.front - 1.3);
 
   // ---- seats ----
@@ -1188,12 +1190,12 @@ function addInterior(bus, r) {
   void r;
 }
 
-// entrance door: t = 0 closed … 1 fully open (the two leaves swing out about their outer hinges)
+// entrance door: t = 0 closed … 1 fully open (the two leaves swing in about their outer hinges)
 export function setBusDoor(bus, t) {
   if (!bus?.doorLeaves || bus.doorT === t) return;
   bus.doorT = t;
-  const e = t * t * (3 - 2 * t), a = e * 1.45;
-  for (const { pivot, sign } of bus.doorLeaves) pivot.rotation.y = sign * a;     // free edge swings out (+x = the bus's left)
+  const e = t * t * (3 - 2 * t), a = e * 1.54;
+  for (const { pivot, sign } of bus.doorLeaves) pivot.rotation.y = -sign * a;    // free edge swings in (+x = the bus's left, out)
   if (bus.doorInner) { bus.doorInner.scale.x = 1 - 0.85 * e; bus.doorInner.visible = e < 0.98; }
 }
 
