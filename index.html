@@ -36,6 +36,7 @@
   #t-door { right: calc(max(18px, env(safe-area-inset-right)) + 96px); bottom: 196px; width: 96px; height: 40px; background: rgba(46,204,113,.35); }
   #t-indl { left: 200px; bottom: 120px; width: 54px; height: 44px; font-size: 20px; }
   #t-indr { left: 262px; bottom: 120px; width: 54px; height: 44px; font-size: 20px; }
+  #t-hazard { left: 231px; bottom: 172px; width: 54px; height: 36px; font-size: 16px; }
   #touch .tray { display: none; }
   #touch.open .tray { display: flex; }
   #t-cam { right: max(18px, env(safe-area-inset-right)); top: 62px; width: 52px; height: 40px; font-size: 18px; }
@@ -335,6 +336,7 @@
     #t-wheel-img { border-width: 11px; }
     #t-indl { left: max(12px, env(safe-area-inset-left)); bottom: 146px; width: 42px; height: 30px; font-size: 14px; }
     #t-indr { left: calc(max(12px, env(safe-area-inset-left)) + 86px); bottom: 146px; width: 42px; height: 30px; font-size: 14px; }
+    #t-hazard { left: calc(max(12px, env(safe-area-inset-left)) + 45px); bottom: 146px; width: 38px; height: 30px; font-size: 13px; }
     #t-gas { right: max(8px, env(safe-area-inset-right)); bottom: 10px; width: 62px; height: 116px; font-size: 12px; background: rgba(40,140,70,.4); }
     #t-brake { right: calc(max(8px, env(safe-area-inset-right)) + 70px); bottom: 10px; width: 70px; height: 80px; font-size: 12px; background: rgba(170,40,40,.4); }
     #t-horn { right: calc(max(8px, env(safe-area-inset-right)) + 70px); bottom: 98px; width: 70px; height: 30px; font-size: 11px; }
@@ -496,6 +498,7 @@
   <div class="tb" id="t-door">🚪 DOOR</div>
   <div class="tb" id="t-indl">◀</div>
   <div class="tb" id="t-indr">▶</div>
+  <div class="tb" id="t-hazard" title="Hazard lights (5)">⚠</div>
   <div class="tb" id="t-cam">🎥</div>
   <div class="tb" id="t-more">☰</div>
   <!-- less-used buttons live in a tray opened with ☰ -->
@@ -515,7 +518,7 @@
   <h2>About Mohasorok</h2>
   <p><b>মহাসড়ক Mohasorok</b> is a free, fan-made bus driving game set on the highways of Bangladesh: all 64 zillas, from Teknaf to Panchagarh. Everything you see — buses, liveries, roads, towns — is drawn by the game's own code; no images or 3D models from other games or mods are included.</p>
   <p><b>Not affiliated</b> with any bus operator, Hino Motors, or any company. Operator names belong to their owners and are used only to show the buses that run on this road. If you represent an operator and want your name changed or removed, please open an issue on the project page.</p>
-  <p><b>Controls (PC):</b> W/S throttle-brake (hold S to reverse) · A/D steer · H horn · Q/E indicators · L lights · U high beam · J fog lights · X cruise · C or 1–4 camera · V screen mirrors · F refuel · R reset · P pause · M map · Z sound · I graphics. Gamepad supported. <b>Phone:</b> turn the wheel, hold GAS/BRAKE, drag the view to look around.</p>
+  <p><b>Controls (PC):</b> W/S throttle-brake (hold S to reverse) · A/D steer · H horn · Q/E indicators · 5 hazard lights · L lights · U high beam · J fog lights · X cruise · C or 1–4 camera · V screen mirrors · F refuel · R reset · P pause · M map · Z sound · I graphics. Gamepad supported. <b>Phone:</b> turn the wheel, hold GAS/BRAKE, drag the view to look around.</p>
   <p><b>Credits:</b> 3D engine <a href="https://threejs.org" style="color:var(--acc)">three.js</a> (MIT). Bangla font Noto Sans Bengali (SIL Open Font License). Bus liveries and shapes painted from public photos (Wikimedia Commons, CC BY-SA/CC0) and the community's reference images. Speeds/distances: the road network is compressed 1:12; real kilometres are shown. Road data: towns and highways placed by hand from public maps (approximate).</p>
   <button class="btn" id="about-close">Close</button>
 </div></div>
@@ -612,7 +615,7 @@
     <div style="margin-top:10px;display:flex;gap:8px"><button class="btn ghost" id="about-open" style="margin:0;flex:1">About &amp; credits</button><button class="btn ghost" id="feedback-menu" style="margin:0;flex:1">💬 Feedback / report a bug</button></div>
     <div class="keys">
       <kbd>W</kbd>/<kbd>S</kbd> throttle / brake (hold <kbd>S</kbd> to reverse) · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> handbrake<br>
-      <kbd>H</kbd> horn · <kbd>Q</kbd>/<kbd>E</kbd> indicators · <kbd>L</kbd> lights · <kbd>U</kbd> high beam · <kbd>J</kbd> fog lights · <kbd>X</kbd> cruise · <kbd>C</kbd> / <kbd>1</kbd>–<kbd>4</kbd> camera<br>
+      <kbd>H</kbd> horn · <kbd>Q</kbd>/<kbd>E</kbd> indicators · <kbd>5</kbd> hazard · <kbd>L</kbd> lights · <kbd>U</kbd> high beam · <kbd>J</kbd> fog lights · <kbd>X</kbd> cruise · <kbd>C</kbd> / <kbd>1</kbd>–<kbd>4</kbd> camera<br>
       <kbd>V</kbd> screen mirrors · <kbd>F</kbd> refuel · <kbd>G</kbd> door (passengers) · <kbd>T</kbd> time of day · <kbd>M</kbd> map of your route · <kbd>R</kbd> reset to road · <kbd>P</kbd> pause · <kbd>Z</kbd> sound on/off · <kbd>B</kbd>/<kbd>N</kbd> music play / next · <kbd>F1</kbd> help · mouse drag = look · <kbd>Alt</kbd>+arrows = adjust seat<br>
       Stop at the toll gate to pay · turn round at U-turn gaps in the median to drive back to Dhaka
     </div>
@@ -650,7 +653,7 @@
   <div id="cp-warn" class="card"></div>
   <div id="help" class="card">
     <kbd>W</kbd> throttle · <kbd>S</kbd> brake/reverse<br><kbd>A</kbd> <kbd>D</kbd> steer · <kbd>Space</kbd> handbrake<br>
-    <kbd>H</kbd> horn (traffic ahead moves over)<br><kbd>Q</kbd> <kbd>E</kbd> indicators · <kbd>L</kbd> lights<br><kbd>U</kbd> high beam · <kbd>J</kbd> fog lights<br>
+    <kbd>H</kbd> horn (traffic ahead moves over)<br><kbd>Q</kbd> <kbd>E</kbd> indicators · <kbd>5</kbd> hazard · <kbd>L</kbd> lights<br><kbd>U</kbd> high beam · <kbd>J</kbd> fog lights<br>
     <kbd>X</kbd> cruise control · <kbd>C</kbd> camera<br><kbd>V</kbd> screen mirrors · <kbd>F</kbd> refuel at a pump<br><kbd>G</kbd> door: stop at a 🚏 counter to pick up / drop passengers<br>Stop at toll gates · U-turn at median gaps<br><kbd>T</kbd> time of day · <kbd>R</kbd> reset<br><kbd>P</kbd> pause · <kbd>M</kbd> map · <kbd>Z</kbd> sound<br><kbd>I</kbd> graphics: High / Medium / Low
   </div>
   <div id="dashbox">

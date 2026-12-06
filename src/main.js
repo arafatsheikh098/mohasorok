@@ -142,7 +142,7 @@ const raceMe = () => onBus()
   : { name: localStorage.getItem(SAVE('name')) || 'Driver', op: `#${paintOf().toString(16).padStart(6, '0')}`, opName: PERSONAL[settings.vehicle].name, type: settings.vehicle };
 const player = {
   bus: null, phys: null, s: 0, d: 0, hint: -1, len: 12, wid: 2.5, v: 0,
-  lights: false, indL: false, indR: false, blinkT: 0, blink: false,
+  lights: false, indL: false, indR: false, hazard: false, blinkT: 0, blink: false,
   elapsed: 0, fines: 0, crashes: 0, rating: 5, crashCool: 0, complainCool: 0,
   lastPlace: null, lastBridge: null, lastS: 0, spot: null, fogSpot: null, high: false, fog: false,
   side: -1, vs: 0, heading: 1, fuel: TANK_LITRES * START_FUEL, fuelCost: 0, tollCost: 0, tollWait: 0, refuelling: false,
@@ -703,7 +703,7 @@ const RACE_FUEL_L = 20;                          // a race: every racer starts w
 function restartTrip() {
   if (route.rerouted) { buildWorld(tripPath()); stream.buildNow(startPoint()[0], 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); }
   resetPlayer(...startPoint());
-  Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, paidFlyovers: new Set(),
+  Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, hazard: false, paidFlyovers: new Set(),
     fuel: raceRun && !convoyRun ? Math.min(RACE_FUEL_L, tankL()) : tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
@@ -1036,6 +1036,9 @@ function fuelLogic(dt) {
     }
   }
 }
+
+// what the lamps show: the indicator that is set, or both sides while the hazard lights are on
+const lampL = () => player.indL || player.hazard, lampR = () => player.indR || player.hazard;
 
 // indicators cancel themselves after the lane change, like a real stalk
 function indicatorLogic(dt) {
@@ -1440,6 +1443,7 @@ function handleKeys() {
   }
   if (input.hit('KeyQ')) { player.indL = !player.indL; player.indR = false; }
   if (input.hit('KeyE')) { player.indR = !player.indR; player.indL = false; }
+  if (input.hit('Digit5')) { player.hazard = !player.hazard; hud.toast(player.hazard ? '⚠️ Hazard lights ON (5)' : 'Hazard lights off', '', 1500); }
   if (input.hit('KeyY')) weather?.cycle();
   if (input.hit('KeyT')) {
     const k = TIME_ORDER[(TIME_ORDER.indexOf(settings.time) + 1) % TIME_ORDER.length];
@@ -1968,7 +1972,7 @@ function raceFrame(dt) {
   if (!race.code) { if (raceRun) { raceRun = false; unlimitedRun = false; convoyRun = false; } raceUI?.board(false); return; }
   const ph = player.phys, sending = raceRun && race.inRace && (state === 'drive' || state === 'paused' || state === 'arrived');
   race.update(dt, { bus: player.bus, phys: ph, remainKm: raceRemainKm(), night: sky.night, camera, send: sending, traffic: state === 'drive' ? traffic : null,
-    flags: { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL, indR: player.indR, reverse: ph.gear < 0 } });
+    flags: { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: lampL(), indR: lampR(), reverse: ph.gear < 0 } });
   if (raceRun) raceUI.countdown(race.countdown(), {
     onBeep: (go) => { audio.tick(true); if (go) setTimeout(() => audio.tick(false), 120); },
     onGo: () => { player.elapsed = 0; player.driven = 0; },
@@ -2081,9 +2085,9 @@ function frame(now) {
     audio.horn(input.horn);
     player.blinkT += dt;
     const blink = (player.blinkT % 0.8) < 0.4;
-    if (blink !== player.blink && (player.indL || player.indR)) audio.tick(blink);
+    if (blink !== player.blink && (lampL() || lampR())) audio.tick(blink);
     player.blink = blink;
-    setBusLights(player.bus, { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: player.indL && blink, indR: player.indR && blink, reverse: ph.gear < 0, night });
+    setBusLights(player.bus, { head: player.lights, high: player.high, fog: player.fog, brake: ph.brake > 0.1 || input.handbrake, indL: lampL() && blink, indR: lampR() && blink, reverse: ph.gear < 0, night });
     beams();
     audio.update({ rpm: ph.rpm, throttle: ph.throttle, speed: Math.abs(ph.v), cabin: rig.mode === 'cabin', braking: ph.brake > 0.1 });
     aicams.update(dt, aiCamVehicles(true), unlimitedRun ? undefined : onAICam);   // ⚡ Unlimited: no speed fines
@@ -2103,7 +2107,7 @@ function frame(now) {
       const st = {
         s: player.s, x: ph.pos.x, z: ph.pos.z, yaw: ph.yaw, kmh, rpm: ph.rpm, gear: ph.gearLabel(),
         elapsed: player.elapsed, odo: player.odo || 0, fines: player.fines, crashes: player.crashes, rating: player.rating,
-        place: route.placeAt(player.s), clock, camLabel: rig.label(), indL: player.indL, indR: player.indR, blink,
+        place: route.placeAt(player.s), clock, camLabel: rig.label(), indL: lampL(), indR: lampR(), blink,
         lights: player.lights, high: player.high, fog: player.fog, cruise: ph.cruise != null, cruiseKmh: (ph.cruise || 0) * 3.6, traffic: traffic.list,
         side: player.side, heading: player.heading, fuel: player.fuel, tank: tankL(), maxKmh: vspec().maxKmh || 160, rpmMax: vspec().rpmMax || 3000, redline: vspec().redline || 2300, costs: player.fuelCost + player.tollCost, mirrorsHud: mirrors.hudOn,
         friends: [...race.friends(), ...ghostCar.friends()],
@@ -2112,7 +2116,7 @@ function frame(now) {
       };
       hud.update(st);
       ghostHud();
-      if (rig.mode === 'cabin') (player.bus.drawGauges || drawGauges)(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: player.indL && blink, indR: player.indR && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : vspec().maxKmh || 160, odo: route.realKm(player.s), fuel: player.fuel / tankL(), temp: 0.45 + ph.throttle * 0.1, clock });
+      if (rig.mode === 'cabin') (player.bus.drawGauges || drawGauges)(player.bus, { kmh, rpm: ph.rpm, gear: st.gear, cruise: st.cruise, lights: player.lights, high: player.high, fog: player.fog, indL: lampL() && blink, indR: lampR() && blink, limit: unlimitedRun ? Infinity : SPEED_LIMIT, maxKmh: unlimitedRun ? 400 : vspec().maxKmh || 160, odo: route.realKm(player.s), fuel: player.fuel / tankL(), temp: 0.45 + ph.throttle * 0.1, clock });
     }
   } else if (state === 'menu') {
     // showroom orbit with the bus on the right half of the screen
