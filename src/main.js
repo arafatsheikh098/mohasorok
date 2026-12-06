@@ -378,6 +378,8 @@ function buildWorld(path) {
   hud.dest = settings.mode === 'free' ? null : net.zillas.get(settings.trip.to)?.bn;     // (even after a wrong turn)
   passengers = new Passengers({ route, scene: corridorRoot, chunks, hud, player, free: settings.mode === 'free' });
   passengers.onBreak = onRestBreak;
+  $('restfast').style.display = 'none';
+  $('restfast').onclick = (e) => { e.stopPropagation(); passengers?.fastBreak(); $('restfast').style.display = 'none'; };
   buildTripObjects();
   stream = new Stream({ route, scene, chunks, obstacles: facilities.obstacles, gates: facilities.gates,
     jobs: [roadChunk, junctionChunk, ferryChunk, scenery.chunk, facilities.chunk, (r, ctx) => passengers.chunk(r, ctx)] });
@@ -724,12 +726,16 @@ function restartTrip() {
 // rest stops: stop in the lot and press F for a 20-minute passenger break (clock moves on, passengers happier)
 function restLogic(dt) {
   if ((raceRun && !convoyRun) || !onBus()) return;     // a race, or your own car / bike: no passengers asking for a break
+  $('restfast').style.display = passengers?.brk && !passengers.brk.fast ? 'block' : 'none';
   player.sinceBreak += dt / 5;
   if (player.sinceBreak > 180 && !player.breakWarned) {
     player.breakWarned = true;
     hud.toast('😴 3 hours on the road — passengers want a break. Stop at the next 🍛 rest stop', 'bad', 5000);
   }
-  if (player.resting > 0) return;      // a break is running (src/passengers.js drives it, see onRestBreak)
+  if (player.resting > 0) {            // a break is running (src/passengers.js drives it, see onRestBreak)
+    if (passengers.brk && input.hit('KeyF')) passengers.fastBreak();     // F again = speed the break up
+    return;
+  }
   const r = route.restAt(player.s, player.d);
   const stopped = r && Math.abs(player.phys.v) < 0.5;
   if (stopped) {
@@ -755,6 +761,7 @@ function onRestBreak(ev) {
     $('restfade').classList.remove('on');
   } else if (ev === 'done') {
     player.resting = 0;
+    $('restfast').style.display = 'none';
     hud.toast(`Break over (${REST_MINUTES} min) — everyone is back on board ★`, 'good', 3000);
   }
 }

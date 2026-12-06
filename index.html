@@ -195,6 +195,8 @@
     display: flex; align-items: center; justify-content: center; color: #fff; font-size: 30px; font-weight: 800; text-align: center; }
   #restfade small { display: block; font-size: 15px; color: #aab4bd; font-weight: 600; margin-top: 8px; }
   #restfade.on { opacity: .92; }
+  #restfast { display: none; position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); z-index: 26; font-size: 15px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  #restfast small { font-weight: 600; opacity: .7; }
   @keyframes camflash { 0% { opacity: .85 } 18% { opacity: .1 } 34% { opacity: .7 } 100% { opacity: 0 } }
   #toasts { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
   .toast { max-width: min(460px, 80vw); background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--acc); padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; transition: opacity .5s, transform .5s; text-align: center; }
@@ -485,6 +487,7 @@
   <div id="ri-msg" class="race-msg"></div>
 </div></div>
 <div id="restfade"><div>🍛 যাত্রা বিরতি<small>20 minute break…</small></div></div>
+<button id="restfast" class="btn" title="Speed the break up: same break, same 20 minutes on the clock, just quicker">⏩ Faster break <small>(F)</small></button>
 <div id="touch">
   <div id="t-wheel"><div id="t-wheel-img"></div></div>
   <div class="tb" id="t-gas">GAS</div>

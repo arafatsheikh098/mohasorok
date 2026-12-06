@@ -13,6 +13,7 @@ import { People } from './people.js';
 const $ = (id) => document.getElementById(id);
 const MAX_FIG = 260;
 const WALK = 1.45;              // m/s
+const BREAK_FAST = 6;          // rest-stop break speed-up when the player presses the "fast" button
 const ZONE = 22;                // half-length of a counter's lay-by (m of road)
 const ANNOUNCE = 450;           // m before a requested stop the passengers ring the bell
 // passenger mood (0–100): what the people aboard think of the ride
@@ -451,7 +452,7 @@ export class Passengers {
     if (this.stop) this._serve(dt);
     this._mood(dt);
     this._refill(dt);
-    this._walk(dt);
+    this._walk(this.brk?.fast ? dt * BREAK_FAST : dt);
     this._requests();
     this._prompt(still);
     this.uiT -= dt;
@@ -527,6 +528,13 @@ export class Passengers {
     else this.hud.toast(`🍛 <span class="bn">যাত্রা বিরতি</span> — ${n} passenger${n > 1 ? 's' : ''} getting down for a 20-minute break`, '', 2800);
     return true;
   }
+  // the player's "fast" button: the break plays out the same way (everyone gets down, the 20 minutes pass,
+  // everyone gets back on), just at BREAK_FAST times the speed. Off by default.
+  fastBreak() {
+    if (!this.brk || this.brk.fast) return false;
+    this.brk.fast = true;
+    return true;
+  }
   _restSpot(rest) {
     const s = rest.sc + (this.r() - 0.5) * 18, d = rest.side * (rest.dIn + 29.5 + this.r() * 2);
     const q = this.route.pointAt(s, d);
@@ -534,6 +542,7 @@ export class Passengers {
   }
   _break(dt) {
     const b = this.brk, dp = this._doorPos();
+    if (b.fast) dt *= BREAK_FAST;
     const busy = () => b.walking.some((f) => this.figs.includes(f));
     b.t -= dt;
     if (b.phase === 'off') {
