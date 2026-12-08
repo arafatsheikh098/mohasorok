@@ -220,16 +220,19 @@ export class RaceRoom extends DurableObject {
 }
 
 // Everyone's best scores (SQLite in the Durable Object): one row per player, route and vehicle class.
-// (rows from before damage counted have dmg 0, so their score is their time)
 export class Leaderboard extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS best (route TEXT NOT NULL, cls TEXT NOT NULL, pid TEXT NOT NULL, name TEXT, time REAL NOT NULL, veh TEXT, at INTEGER, PRIMARY KEY (route, cls, pid))');
     this.sql.exec('CREATE INDEX IF NOT EXISTS best_rank ON best (route, cls, time)');
+    // The times posted before damage counted can't be scored (their damage was never kept): the board starts again.
     const cols = this.sql.exec('PRAGMA table_info(best)').toArray().map((c) => c.name);
-    if (!cols.includes('dmg')) this.sql.exec('ALTER TABLE best ADD COLUMN dmg REAL NOT NULL DEFAULT 0');
-    if (!cols.includes('score')) { this.sql.exec('ALTER TABLE best ADD COLUMN score REAL'); this.sql.exec('UPDATE best SET score = time + dmg / 1000.0 * ?', DMG_SEC); }
+    if (!cols.includes('dmg') || !cols.includes('score')) {
+      this.sql.exec('DELETE FROM best');
+      if (!cols.includes('dmg')) this.sql.exec('ALTER TABLE best ADD COLUMN dmg REAL NOT NULL DEFAULT 0');
+      if (!cols.includes('score')) this.sql.exec('ALTER TABLE best ADD COLUMN score REAL NOT NULL DEFAULT 0');
+    }
     this.sql.exec('CREATE INDEX IF NOT EXISTS best_score ON best (route, cls, score)');
     this.lastPost = new Map();       // pid -> ms (one time a player every few seconds is plenty)
   }
