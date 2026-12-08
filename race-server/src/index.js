@@ -8,9 +8,11 @@
 // The room keeps only the lobby state (host, trip, mode, phase, start time, results); positions are relayed, not stored.
 // A room's mode: 'normal' / 'unlimited' (a race) or 'convoy' (drive the route together, passengers on, no winner).
 //
-// The leaderboard (one Durable Object for everyone): the best time of each player on each route, per vehicle class.
-//   GET  /board?route=From>To&cls=bus&pid=<player id>   → { route, cls, count, top: [{ name, time, veh, at, me }], you }
-//   POST /board  { route, cls, pid, name, time, km, veh } → the same, with `improved` (a new personal best)
+// The leaderboard (one Durable Object for everyone): the best score of each player on each route, per vehicle class.
+// The score is the time plus a penalty for crash damage (DMG_SEC seconds per ৳1,000), so a clean drive can beat a faster
+// one that smashed through the traffic. Lower is better.
+//   GET  /board?route=From>To&cls=bus&pid=<player id>   → { route, cls, count, top: [{ name, time, dmg, score, veh, at, me }], you }
+//   POST /board  { route, cls, pid, name, time, dmg, km, veh } → the same, with `improved` (a new personal best score)
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_PLAYERS = 8;
@@ -46,6 +48,8 @@ function originAllowed(origin, list = '*') {
 const ZILLA = "[A-Za-z][A-Za-z .'()-]{1,40}";
 const ROUTE = new RegExp(`^${ZILLA}>${ZILLA}$`);
 const CLASSES = ['bus', 'bus-np', 'own'];        // a bus with passengers · a bus without (a race) · your own car or bike
+const DMG_SEC = 1;                               // seconds added per ৳1,000 of crash damage (a hard crash, ৳25,000, costs 25 s)
+const scoreOf = (time, dmg) => Math.round((time + (dmg / 1000) * DMG_SEC) * 10) / 10;
 async function board(req, env, url) {
   const origin = req.headers.get('Origin');
   if (!originAllowed(origin, env.ALLOWED_HOSTS)) return new Response('origin not allowed', { status: 403 });
@@ -64,12 +68,13 @@ async function board(req, env, url) {
   let m;
   try { m = JSON.parse(raw); } catch { return reply({ error: 'bad json' }, 400); }
   const route = String(m.route || ''), cls = String(m.cls || ''), pid = short(m.pid, 24).replace(/[^A-Za-z0-9]/g, '');
-  const time = Number(m.time), km = Number(m.km);
+  const time = Number(m.time), km = Number(m.km), dmg = m.dmg == null ? 0 : Number(m.dmg);
   if (!ROUTE.test(route) || !CLASSES.includes(cls) || pid.length < 6) return reply({ error: 'bad entry' }, 400);
   if (!(km >= 1 && km <= 3000)) return reply({ error: 'bad distance' }, 400);
+  if (!(dmg >= 0 && dmg <= 1e8)) return reply({ error: 'bad damage' }, 400);
   // the map is 1:12, and nothing on the road goes faster than 300 km/h: a time below that is not a real drive
   if (!(time >= Math.max(20, (km / 12 / 300) * 3600) && time <= 2 * 86400)) return reply({ error: 'bad time' }, 400);
-  return reply(await lb.submit({ route, cls, pid, name: cleanName(m.name), time: Math.round(time * 10) / 10, veh: short(m.veh, 40).replace(/[<>&"]/g, '') }));
+  return reply(await lb.submit({ route, cls, pid, name: cleanName(m.name), time: Math.round(time * 10) / 10, dmg: Math.round(dmg / 100) * 100, veh: short(m.veh, 40).replace(/[<>&"]/g, '') }));
 }
 
 const cleanName = (s) => String(s || '').replace(/[<>&"]/g, '').trim().slice(0, 18) || 'Driver';
@@ -214,33 +219,39 @@ export class RaceRoom extends DurableObject {
   }
 }
 
-// Everyone's best times (SQLite in the Durable Object): one row per player, route and vehicle class.
+// Everyone's best scores (SQLite in the Durable Object): one row per player, route and vehicle class.
+// (rows from before damage counted have dmg 0, so their score is their time)
 export class Leaderboard extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS best (route TEXT NOT NULL, cls TEXT NOT NULL, pid TEXT NOT NULL, name TEXT, time REAL NOT NULL, veh TEXT, at INTEGER, PRIMARY KEY (route, cls, pid))');
     this.sql.exec('CREATE INDEX IF NOT EXISTS best_rank ON best (route, cls, time)');
+    const cols = this.sql.exec('PRAGMA table_info(best)').toArray().map((c) => c.name);
+    if (!cols.includes('dmg')) this.sql.exec('ALTER TABLE best ADD COLUMN dmg REAL NOT NULL DEFAULT 0');
+    if (!cols.includes('score')) { this.sql.exec('ALTER TABLE best ADD COLUMN score REAL'); this.sql.exec('UPDATE best SET score = time + dmg / 1000.0 * ?', DMG_SEC); }
+    this.sql.exec('CREATE INDEX IF NOT EXISTS best_score ON best (route, cls, score)');
     this.lastPost = new Map();       // pid -> ms (one time a player every few seconds is plenty)
   }
   top(route, cls, pid = '') {
-    const rows = this.sql.exec('SELECT pid, name, time, veh, at FROM best WHERE route = ? AND cls = ? ORDER BY time, at LIMIT 10', route, cls).toArray();
+    const rows = this.sql.exec('SELECT pid, name, time, dmg, score, veh, at FROM best WHERE route = ? AND cls = ? ORDER BY score, at LIMIT 10', route, cls).toArray();
     const count = this.sql.exec('SELECT COUNT(*) AS n FROM best WHERE route = ? AND cls = ?', route, cls).one().n;
     let you = null;
-    const mine = pid ? this.sql.exec('SELECT name, time, veh, at FROM best WHERE route = ? AND cls = ? AND pid = ?', route, cls, pid).toArray()[0] : null;
-    if (mine) you = { ...mine, rank: this.sql.exec('SELECT COUNT(*) AS n FROM best WHERE route = ? AND cls = ? AND (time < ? OR (time = ? AND at < ?))', route, cls, mine.time, mine.time, mine.at).one().n + 1 };
+    const mine = pid ? this.sql.exec('SELECT name, time, dmg, score, veh, at FROM best WHERE route = ? AND cls = ? AND pid = ?', route, cls, pid).toArray()[0] : null;
+    if (mine) you = { ...mine, rank: this.sql.exec('SELECT COUNT(*) AS n FROM best WHERE route = ? AND cls = ? AND (score < ? OR (score = ? AND at < ?))', route, cls, mine.score, mine.score, mine.at).one().n + 1 };
     // (the player ids stay on the server: they are what lets a player improve their own row)
-    return { route, cls, count, top: rows.map((r) => ({ name: r.name, time: r.time, veh: r.veh, at: r.at, me: !!pid && r.pid === pid })), you };
+    return { route, cls, count, top: rows.map((r) => ({ name: r.name, time: r.time, dmg: r.dmg, score: r.score, veh: r.veh, at: r.at, me: !!pid && r.pid === pid })), you, dmgSec: DMG_SEC };
   }
-  submit({ route, cls, pid, name, time, veh }) {
+  submit({ route, cls, pid, name, time, dmg, veh }) {
     const now = Date.now();
     if (now - (this.lastPost.get(pid) || 0) < 5000) return { ...this.top(route, cls, pid), error: 'slow down' };
     this.lastPost.set(pid, now);
     if (this.lastPost.size > 5000) this.lastPost.clear();
-    const prev = this.sql.exec('SELECT time FROM best WHERE route = ? AND cls = ? AND pid = ?', route, cls, pid).toArray()[0];
-    const improved = !prev || time < prev.time;
-    if (improved) this.sql.exec('INSERT OR REPLACE INTO best (route, cls, pid, name, time, veh, at) VALUES (?, ?, ?, ?, ?, ?, ?)', route, cls, pid, name, time, veh, now);
+    const score = scoreOf(time, dmg);
+    const prev = this.sql.exec('SELECT time, dmg, score FROM best WHERE route = ? AND cls = ? AND pid = ?', route, cls, pid).toArray()[0];
+    const improved = !prev || score < prev.score;
+    if (improved) this.sql.exec('INSERT OR REPLACE INTO best (route, cls, pid, name, time, dmg, score, veh, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', route, cls, pid, name, time, dmg, score, veh, now);
     else this.sql.exec('UPDATE best SET name = ? WHERE route = ? AND cls = ? AND pid = ?', name, route, cls, pid);    // (a new name shows anyway)
-    return { ...this.top(route, cls, pid), improved, prev: prev?.time ?? null };
+    return { ...this.top(route, cls, pid), improved, prev: prev?.score ?? null, score };
   }
 }

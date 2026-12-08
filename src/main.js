@@ -44,7 +44,7 @@ import { setBusRouteBoard } from './busModel.js';
 import { Race } from './race.js';
 import { initRaceUI, fmtRace } from './raceui.js';
 import { GhostCar, ghostKey } from './ghostcar.js';
-import { BOARD_URL, CLASSES, getBoard, postTime, boardRows, playerName } from './leaderboard.js';
+import { BOARD_URL, CLASSES, getBoard, postTime, boardRows, playerName, dmgPenalty, scoreLine } from './leaderboard.js';
 
 const $ = (id) => document.getElementById(id);
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -143,7 +143,7 @@ const raceMe = () => onBus()
 const player = {
   bus: null, phys: null, s: 0, d: 0, hint: -1, len: 12, wid: 2.5, v: 0,
   lights: false, indL: false, indR: false, hazard: false, blinkT: 0, blink: false,
-  elapsed: 0, fines: 0, crashes: 0, rating: 5, crashCool: 0, complainCool: 0,
+  elapsed: 0, fines: 0, damage: 0, crashes: 0, rating: 5, crashCool: 0, complainCool: 0,
   lastPlace: null, lastBridge: null, lastS: 0, spot: null, fogSpot: null, high: false, fog: false,
   side: -1, vs: 0, heading: 1, fuel: TANK_LITRES * START_FUEL, fuelCost: 0, tollCost: 0, tollWait: 0, refuelling: false,
   indArmed: false, indCancelT: 0, promptCool: 0, fuelWarn: 0,
@@ -629,6 +629,7 @@ const cpOn = () => raceRun && !convoyRun && race.racing && race.countdown() <= 0
 function cpReset() { Object.assign(cp, { at: null, dmg: 0, off: 0, prevS: player.s, shown: -1 }); cpWarn(0); }
 function addDamage(dmg) {
   player.fines += dmg;
+  player.damage += dmg;              // (the crash damage alone, without traffic fines: it counts on the leaderboard)
   if (cpOn()) cp.dmg += dmg;
 }
 // the zilla towns on this trip (their own place, not the terminal), once each
@@ -703,7 +704,7 @@ const RACE_FUEL_L = 20;                          // a race: every racer starts w
 function restartTrip() {
   if (route.rerouted) { buildWorld(tripPath()); stream.buildNow(startPoint()[0], 1); netRoads.buildNow(player.phys.pos.x, player.phys.pos.z); }
   resetPlayer(...startPoint());
-  Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, hazard: false, paidFlyovers: new Set(),
+  Object.assign(player, { elapsed: 0, odo: 0, driven: 0, fines: 0, damage: 0, crashes: 0, rating: 5, lastPlace: null, lastBridge: null, indL: false, indR: false, hazard: false, paidFlyovers: new Set(),
     fuel: raceRun && !convoyRun ? Math.min(RACE_FUEL_L, tankL()) : tankL() * (onBus() ? START_FUEL : 0.6), fuelCost: 0, tollCost: 0, refuelling: false, fuelWarn: 0 });
   for (const g of facilities.gates) { g.holdPlayer = false; g.openT = 0; }
   playerBoard();
@@ -1885,7 +1886,7 @@ function ghostHud() {
 }
 function finishRun() {
   // (a race or convoy: the race clock, the same as the results — pausing doesn't stop your friends)
-  const run = player.run, time = raceRun && race.inRace ? race.raceTime() : player.elapsed;
+  const run = player.run, time = raceRun && race.inRace ? race.raceTime() : player.elapsed, dmg = player.damage || 0;
   player.run = null;
   ghostCar.stop();
   $('ghost-gap').style.display = 'none';
@@ -1896,13 +1897,13 @@ function finishRun() {
     hud.toast(g.prev == null ? `👻 Run saved — next time you race your own ghost (${fmtRace(time)})` : `👻 New best run! <b>${fmtRace(g.prev - time)}</b> faster than your ghost`, 'good', 4500);
     renderRouteBoard();
   });
-  arrivalBoard(run, time);
+  arrivalBoard(run, time, dmg);
 }
 const zEn = (k) => net.zillas.get(k)?.en || k;
 const lbTitle = (route, cls) => { const [a, b] = route.split('>'); return `<div class="lb-h">🏆 Leaderboard <small>${CLASSES[cls].icon} ${CLASSES[cls].en} · ${zEn(a)} → ${zEn(b)}</small></div>`; };
 function keepKeys(el) { el.addEventListener('keydown', (e) => e.stopPropagation()); el.addEventListener('keyup', (e) => e.stopPropagation()); }
 // the arrival card: post the time (asks for a name the first time), then the table
-async function arrivalBoard(run, time) {
+async function arrivalBoard(run, time, dmg) {
   const el = $('arr-board');
   if (!BOARD_URL) return;
   el.style.display = 'block';
@@ -1910,11 +1911,12 @@ async function arrivalBoard(run, time) {
   const post = async () => {
     el.innerHTML = `${title}<div class="lb-msg">Posting your time…</div>`;
     try {
-      const b = await postTime({ ...run, time });
+      const b = await postTime({ ...run, time, dmg });
+      const score = b.score ?? time;
       const you = b.you ? ` — <b>#${b.you.rank}</b> of ${b.count}` : '';
-      const msg = b.improved ? (b.prev == null ? `🏆 Your first time on this route${you}` : `🏆 New personal best, ${fmtRace(b.prev - time)} faster${you}`)
-        : `Your best stays ${fmtRace(b.you?.time)}${you}`;
-      el.innerHTML = `${title}<div class="lb-msg${b.improved ? ' good' : ''}">${msg}</div>${boardRows(b)}`;
+      const msg = b.improved ? (b.prev == null ? `🏆 Your first score on this route${you}` : `🏆 New personal best, ${fmtRace(b.prev - score)} better${you}`)
+        : `Your best stays ${fmtRace(b.you?.score ?? b.you?.time)}${you}`;
+      el.innerHTML = `${title}<div class="lb-msg${b.improved ? ' good' : ''}">${msg}</div>${scoreLine(time, dmg, b.dmgSec)}${boardRows(b)}`;
     } catch (e) {
       el.innerHTML = `${title}<div class="lb-msg bad">Couldn't post the time (${e.message === 'slow down' ? 'too soon after the last one' : e.message === 'bad time' ? 'that is faster than any vehicle can drive this route' : 'the leaderboard server did not answer'})</div>`;
     }
@@ -1922,7 +1924,7 @@ async function arrivalBoard(run, time) {
   if (playerName()) { post(); return; }
   let b = null;
   try { b = await getBoard(run.route, run.cls); } catch { /* offline: the name box still shows */ }
-  el.innerHTML = `${title}${boardRows(b, { limit: 5 })}<div class="lb-post"><input id="lb-name" maxlength="18" placeholder="Your name for the leaderboard" autocomplete="off" spellcheck="false"><button class="btn" id="lb-send">🏆 Post ${fmtRace(time)}</button></div>`;
+  el.innerHTML = `${title}${boardRows(b, { limit: 5 })}<div class="lb-post"><input id="lb-name" maxlength="18" placeholder="Your name for the leaderboard" autocomplete="off" spellcheck="false"><button class="btn" id="lb-send">🏆 Post ${fmtRace(time + dmgPenalty(dmg))}</button></div>${scoreLine(time, dmg)}`;
   const inp = $('lb-name');
   keepKeys(inp);
   const send = () => {
@@ -1949,7 +1951,7 @@ async function renderRouteBoard() {
   const ghostOn = settings.ghost !== false;
   const ghost = `<div class="lb-ghost"><span>👻 ${ghostT != null ? `Ghost of your best run <b>${fmtRace(ghostT)}</b> <small>drives with you</small>` : '<small>Finish this route from the terminal and your best run comes back as a ghost bus to race</small>'}</span>${ghostT != null ? `<button id="ghost-toggle" class="${ghostOn ? 'on' : ''}">${ghostOn ? 'On' : 'Off'}</button>` : ''}</div>`;
   const tabs = `<div class="lb-tabs">${Object.entries(CLASSES).map(([k, c]) => `<button data-c="${k}" class="${k === cls ? 'sel' : ''}" title="${c.en}">${c.icon}</button>`).join('')}</div>`;
-  const head = `<div class="lb-h">🏆 Top times <small>${CLASSES[cls].en}</small>${tabs}</div>`;
+  const head = `<div class="lb-h">🏆 Top scores <small>${CLASSES[cls].en} · time + crash damage</small>${tabs}</div>`;
   const draw = (body) => {
     el.style.display = 'block';
     el.innerHTML = (BOARD_URL ? head + body : '') + ghost;
