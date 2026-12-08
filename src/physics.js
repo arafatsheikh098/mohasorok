@@ -11,6 +11,9 @@ const G = 9.81;
 // air drag sets the top speed (~360 km/h). Brakes and cornering grip are raised too, or no curve could be made.
 export const UNLIMITED = { acc: 8.5, pw: 260, brake: 11, grip: 11, steerV: 20 };
 // Space (handbrake) in m/s²: gentle when driving normally; in a race it is the hard stop, and harder still in Unlimited
+// Trip-mode pickup: a city-bus launch, 0 → 50 km/h in about 3 s. Full PICKUP.acc up to PICKUP.full km/h, fading
+// back to the plain engine by PICKUP.fade km/h, so cruising, top speed and the highway feel are unchanged.
+const PICKUP = { acc: 5.0, full: 50, fade: 65 };
 const HANDBRAKE = { normal: 4, race: 10, unlimited: 14 };
 const TORQUE = [[500, 900], [800, 1500], [1100, 1950], [1500, 1950], [1900, 1750], [2300, 1450], [2600, 0]];
 
@@ -54,6 +57,7 @@ export class BusPhysics {
     this.grip = 1;                    // road grip: 1 dry, ~0.75 on a wet road (weather.js)
     this.governor = 140 / 3.6;      // top speed limiter
     this.unlimited = false;           // ⚡ Unlimited race mode (UNLIMITED above)
+    this.pickup = false;              // trip mode (not a race): the quick launch (PICKUP above)
     this.race = false;                // in a race (not a convoy): Space brakes hard (HANDBRAKE)
     this.drive = spec.drive || null;  // a car or a motorbike (src/personal.js), else the bus's diesel
     if (this.drive?.top) this.governor = this.drive.top / 3.6;
@@ -139,6 +143,10 @@ export class BusPhysics {
     }
     // ⚡ no gear changes eating the pull, no limiter: traction first, then constant power
     if (unl && this.gear > 0 && thr > 0) drive = thr * this.mass * Math.min(UNLIMITED.acc, UNLIMITED.pw / Math.max(1, speed));
+    if (this.pickup && !unl && this.gear > 0 && thr > 0) {
+      const kmh = speed * 3.6, k = kmh <= PICKUP.full ? 1 : Math.max(0, 1 - (kmh - PICKUP.full) / (PICKUP.fade - PICKUP.full));
+      if (k > 0) drive = Math.max(drive, thr * this.mass * PICKUP.acc * k);
+    }
     const dir = this.gear < 0 ? -1 : 1;
     const sgn = Math.sign(this.v) || dir;
 
