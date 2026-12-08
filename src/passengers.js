@@ -19,7 +19,7 @@ const ANNOUNCE = 450;           // m before a requested stop the passengers ring
 // passenger mood (0–100): what the people aboard think of the ride
 const MOOD = {
   start: 80,
-  jolt: 4, hardJolt: 8,          // sharp cornering (|latAcc| > 3.4 / 5 m/s²) or hard braking (lonAcc < -5.5 / -7.5)
+  jolt: 4, hardJolt: 8,          // hard braking (lonAcc < -5.5 / -7.5); turning left/right never costs mood or stars
   crash: 15,                     // each crash (player.crashes goes up)
   speeding: 1.5,                 // per second at PAX_OVERSPEED (100 km/h) or more
   tired: 0.3,                    // per second once 3 game-hours pass without a rest-stop break
@@ -683,13 +683,13 @@ export class Passengers {
     const kmh = Math.abs(ph.v) * 3.6, n = this.aboard.length;
     m.joltCool -= dt; m.sayCool -= dt; m.happyCool -= dt;
     let d = 0;
-    const lat = Math.abs(ph.latAcc || 0), lon = ph.lonAcc || 0;
-    if (n && m.joltCool <= 0 && (lat > 3.4 || lon < -5.5) && kmh > 8) {
-      const hard = lat > 5 || lon < -7.5;
+    const lon = ph.lonAcc || 0;
+    if (n && m.joltCool <= 0 && lon < -5.5 && kmh > 8) {
+      const hard = lon < -7.5;
       d -= hard ? MOOD.hardJolt : MOOD.jolt;
       m.joltCool = 1.5;
       p.rating = Math.max(1, p.rating - (hard ? 0.15 : 0.08));
-      // sharp turns / hard braking: silent — they only lower mood and rating (shown in the trip panel)
+      // hard braking: silent — they only lower mood and rating (shown in the trip panel)
     }
     if ((p.crashes || 0) > m.crashes) { d -= MOOD.crash * ((p.crashes || 0) - m.crashes); m.crashes = p.crashes || 0; }
     if ((p.breaks || 0) > m.breaks) { d += MOOD.rest; m.breaks = p.breaks || 0; if (n) setTimeout(() => voice.say('pax.happy'), 3500); }
@@ -709,7 +709,7 @@ export class Passengers {
       if (m.sayCool <= 0 && this.r() < dt * 0.01) { voice.say('pax.hot'); m.sayCool = 180; }
     }
     // calm, steady driving wins them back
-    if (kmh > 30 && kmh <= SPEED_LIMIT + 5 && lat < 2 && lon > -3) d += MOOD.smooth * dt;
+    if (kmh > 30 && kmh <= SPEED_LIMIT + 5 && lon > -3) d += MOOD.smooth * dt;
     if (!n) d = (MOOD.start - this.mood) * 0.05 * dt;     // nobody aboard: the next passengers start fresh
     this.mood = Math.max(0, Math.min(100, this.mood + d));
     this.stats.mood = Math.round(this.mood);
